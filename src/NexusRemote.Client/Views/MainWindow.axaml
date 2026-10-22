@@ -1,0 +1,616 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:NexusRemote.Client.ViewModels"
+        xmlns:models="using:NexusRemote.Core.Models"
+        x:Class="NexusRemote.Client.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Icon="/Assets/avalonia-logo.ico"
+        Title="NexusRemote • Professional Remote Desktop &amp; Terminal Manager"
+        Width="1340" Height="860"
+        MinWidth="1024" MinHeight="680"
+        WindowStartupLocation="CenterScreen"
+        Background="#080C14"
+        FontFamily="Inter, Segoe UI, -apple-system, BlinkMacSystemFont, sans-serif">
+
+    <Design.DataContext>
+        <vm:MainViewModel />
+    </Design.DataContext>
+
+    <Grid RowDefinitions="Auto,*,Auto">
+        <!-- ============================================================== -->
+        <!-- TOP APP BAR / COMMAND CENTER                                  -->
+        <!-- ============================================================== -->
+        <Border Grid.Row="0" Background="#0E1526" BorderBrush="#1E293B" BorderThickness="0,0,0,1" Padding="18,10">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+                <!-- Branding -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                    <Border Width="38" Height="38" CornerRadius="10">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                                <GradientStop Offset="0" Color="#4F46E5" />
+                                <GradientStop Offset="1" Color="#06B6D4" />
+                            </LinearGradientBrush>
+                        </Border.Background>
+                        <TextBlock Text="⚡" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <StackPanel VerticalAlignment="Center" Spacing="1">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <TextBlock Text="Nexus" FontSize="17" FontWeight="Black" Foreground="White" LetterSpacing="0.5" />
+                            <TextBlock Text="Remote" FontSize="17" FontWeight="SemiBold" Foreground="#38BDF8" LetterSpacing="0.5" />
+                            <Border Background="#1E293B" CornerRadius="4" Padding="5,1" VerticalAlignment="Center" Margin="2,0,0,0">
+                                <TextBlock Text="PRO" FontSize="9" FontWeight="Bold" Foreground="#818CF8" />
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Text="Next-Gen Remote Control &amp; ConPTY Shell" FontSize="11" Foreground="#94A3B8" />
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Center Quick Connect Capsule (Spotlight style) -->
+                <Border Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Background="#080C14" BorderBrush="#1E293B" BorderThickness="1"
+                        CornerRadius="12" Padding="6,4">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <!-- Host input -->
+                        <Grid ColumnDefinitions="Auto,*">
+                            <TextBlock Grid.Column="0" Text="🌐" FontSize="13" VerticalAlignment="Center" Margin="8,0,4,0" />
+                            <TextBox Grid.Column="1" Text="{Binding QuickConnectHost, Mode=TwoWay}"
+                                     PlaceholderText="IP or Device ID (e.g. 192.168.1.50 or NXR-...)"
+                                     Width="270" Background="Transparent" BorderThickness="0" Foreground="White"
+                                     FontSize="12" VerticalContentAlignment="Center" />
+                        </Grid>
+
+                        <Rectangle Width="1" Height="18" Fill="#1E293B" VerticalAlignment="Center" />
+
+                        <!-- Port input -->
+                        <Grid ColumnDefinitions="Auto,*">
+                            <TextBlock Grid.Column="0" Text="🔌" FontSize="11" VerticalAlignment="Center" Margin="4,0,2,0" />
+                            <TextBox Grid.Column="1" Text="{Binding QuickConnectPort, Mode=TwoWay}"
+                                     PlaceholderText="Port"
+                                     Width="55" Background="Transparent" BorderThickness="0" Foreground="#E2E8F0"
+                                     FontSize="12" VerticalContentAlignment="Center" />
+                        </Grid>
+
+                        <Rectangle Width="1" Height="18" Fill="#1E293B" VerticalAlignment="Center" />
+
+                        <!-- Password input -->
+                        <Grid ColumnDefinitions="Auto,*">
+                            <TextBlock Grid.Column="0" Text="🔑" FontSize="11" VerticalAlignment="Center" Margin="4,0,2,0" />
+                            <TextBox Grid.Column="1" Text="{Binding QuickConnectPassword, Mode=TwoWay}"
+                                     PlaceholderText="Password / Token"
+                                     PasswordChar="●"
+                                     Width="130" Background="Transparent" BorderThickness="0" Foreground="White"
+                                     FontSize="12" VerticalContentAlignment="Center" />
+                        </Grid>
+
+                        <!-- Quick Connect Desktop Button -->
+                        <Button Command="{Binding QuickConnectDesktopCommand}"
+                                CornerRadius="8" Padding="14,6" Cursor="Hand"
+                                ToolTip.Tip="Start Remote Desktop GUI session">
+                            <Button.Background>
+                                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                                    <GradientStop Offset="0" Color="#4F46E5" />
+                                    <GradientStop Offset="1" Color="#2563EB" />
+                                </LinearGradientBrush>
+                            </Button.Background>
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="🖥️" FontSize="12" VerticalAlignment="Center" />
+                                <TextBlock Text="Desktop" FontWeight="Bold" FontSize="12" Foreground="White" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+
+                        <!-- Quick Connect Terminal Button -->
+                        <Button Command="{Binding QuickConnectTerminalCommand}"
+                                CornerRadius="8" Padding="14,6" Cursor="Hand"
+                                ToolTip.Tip="Start Interactive ConPTY Terminal session">
+                            <Button.Background>
+                                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                                    <GradientStop Offset="0" Color="#059669" />
+                                    <GradientStop Offset="1" Color="#10B981" />
+                                </LinearGradientBrush>
+                            </Button.Background>
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="💻" FontSize="12" VerticalAlignment="Center" />
+                                <TextBlock Text="Terminal" FontWeight="Bold" FontSize="12" Foreground="White" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Border>
+
+                <!-- Right Action Toolbar -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button Command="{Binding ScanLanCommand}"
+                            Background="#131C2E" BorderBrush="#1E293B" BorderThickness="1"
+                            Foreground="#E2E8F0" CornerRadius="8" Padding="12,7" Cursor="Hand"
+                            ToolTip.Tip="Scan network subnet for active NexusRemote agents">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Text="📡" FontSize="12" VerticalAlignment="Center" />
+                            <TextBlock Text="Scan LAN" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button Command="{Binding OpenAddModalCommand}"
+                            Background="#131C2E" BorderBrush="#1E293B" BorderThickness="1"
+                            Foreground="#E2E8F0" CornerRadius="8" Padding="12,7" Cursor="Hand"
+                            ToolTip.Tip="Add machine to saved address book">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Text="➕" FontSize="12" VerticalAlignment="Center" />
+                            <TextBlock Text="Add Host" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ============================================================== -->
+        <!-- MAIN SPLIT WORKSPACE                                           -->
+        <!-- ============================================================== -->
+        <Grid Grid.Row="1" ColumnDefinitions="360,1,*">
+            <!-- LEFT PANEL: THIS MACHINE + ADDRESS BOOK -->
+            <Border Grid.Column="0" Background="#0B111D" BorderBrush="#1E293B" BorderThickness="0,0,1,0">
+                <Grid RowDefinitions="Auto,Auto,*">
+                    <!-- SECTION 1: THIS PC (LOCAL AGENT CARD) -->
+                    <Border Grid.Row="0" Margin="14,14,14,8" Background="#131C2E" CornerRadius="12"
+                            BorderBrush="#1E293B" BorderThickness="1" Padding="14">
+                        <StackPanel Spacing="10">
+                            <!-- Card Header -->
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <Border Background="#1E293B" CornerRadius="6" Width="26" Height="26">
+                                        <TextBlock Text="🛡️" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="This Device (Máy này)" FontWeight="Bold" FontSize="13" Foreground="White" />
+                                        <TextBlock Text="{Binding LocalAgentStatusText}" FontSize="10" Foreground="#94A3B8" />
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <!-- Online Status Badge -->
+                                <Border Grid.Column="1" CornerRadius="10" Padding="8,3"
+                                        Background="{Binding IsLocalAgentRunning, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                        IsVisible="{Binding IsLocalAgentRunning}">
+                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                        <Ellipse Width="6" Height="6" Fill="#34D399" VerticalAlignment="Center" />
+                                        <TextBlock Text="ONLINE" FontSize="9" FontWeight="Bold" Foreground="#34D399" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <!-- ID & LAN IP 2-Column Grid -->
+                            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                                <!-- Device ID Column -->
+                                <Border Grid.Column="0" Background="#080C14" BorderBrush="#1E293B" BorderThickness="1"
+                                        CornerRadius="8" Padding="10,8">
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="YOUR ID" FontSize="9" FontWeight="Bold" Foreground="#94A3B8" LetterSpacing="0.5" />
+                                            <TextBlock Text="{Binding LocalDeviceId}" FontSize="14" FontWeight="Bold" Foreground="#38BDF8" LetterSpacing="0.5" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                        <Button Grid.Column="1" Command="{Binding CopyDeviceIdCommand}"
+                                                Background="#1E293B" Foreground="#E2E8F0" FontSize="11" Padding="6,4"
+                                                CornerRadius="6" VerticalAlignment="Center" ToolTip.Tip="Copy Device ID">
+                                            <TextBlock Text="📋" FontSize="11" />
+                                        </Button>
+                                    </Grid>
+                                </Border>
+
+                                <!-- LAN IP Column -->
+                                <Border Grid.Column="1" Background="#080C14" BorderBrush="#1E293B" BorderThickness="1"
+                                        CornerRadius="8" Padding="10,8">
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="LAN IP" FontSize="9" FontWeight="Bold" Foreground="#94A3B8" LetterSpacing="0.5" />
+                                            <TextBlock Text="{Binding LocalIpAddress}" FontSize="14" FontWeight="Bold" Foreground="#34D399" Margin="0,2,0,0"
+                                                       ToolTip.Tip="{Binding LocalIpListTooltip}" />
+                                        </StackPanel>
+                                        <Button Grid.Column="1" Command="{Binding CopyIpAddressCommand}"
+                                                Background="#1E293B" Foreground="#E2E8F0" FontSize="11" Padding="6,4"
+                                                CornerRadius="6" VerticalAlignment="Center" ToolTip.Tip="Copy LAN IP">
+                                            <TextBlock Text="📋" FontSize="11" />
+                                        </Button>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+
+                            <!-- Password Section -->
+                            <Border Background="#080C14" BorderBrush="#1E293B" BorderThickness="1"
+                                    CornerRadius="8" Padding="10,6">
+                                <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                        <TextBlock Text="ACCESS PASSWORD" FontSize="9" FontWeight="Bold" Foreground="#94A3B8" LetterSpacing="0.5" />
+                                        <TextBlock Text="{Binding DisplayedPassword}" FontSize="13" FontWeight="Bold" Foreground="#F8FAFC" VerticalAlignment="Center" Margin="0,2,0,0" />
+                                    </StackPanel>
+
+                                    <Button Grid.Column="1" Content="👁️" Command="{Binding TogglePasswordMaskCommand}"
+                                            Background="#1E293B" Foreground="#E2E8F0" FontSize="11" Padding="6,4" CornerRadius="6"
+                                            VerticalAlignment="Center" ToolTip.Tip="Show / Hide Password" />
+                                    <Button Grid.Column="2" Content="🔄" Command="{Binding RegeneratePasswordCommand}"
+                                            Background="#1E293B" Foreground="#E2E8F0" FontSize="11" Padding="6,4" CornerRadius="6"
+                                            VerticalAlignment="Center" ToolTip.Tip="Generate New Password" />
+                                    <Button Grid.Column="3" Content="📋" Command="{Binding CopyPasswordCommand}"
+                                            Background="#1E293B" Foreground="#E2E8F0" FontSize="11" Padding="6,4" CornerRadius="6"
+                                            VerticalAlignment="Center" ToolTip.Tip="Copy Password" />
+                                </Grid>
+                            </Border>
+
+                            <!-- Quick Utility Actions -->
+                            <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="6">
+                                <Button Grid.Column="0" Command="{Binding ConfigureFirewallCommand}"
+                                        Background="#1E293B" BorderBrush="#334155" BorderThickness="1"
+                                        Foreground="#FBBF24" FontSize="10" Padding="6,5" CornerRadius="6"
+                                        HorizontalContentAlignment="Center"
+                                        ToolTip.Tip="1-Click: Allow TCP 52100 &amp; UDP 52101 in Windows Firewall">
+                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                        <TextBlock Text="🛡️" FontSize="10" />
+                                        <TextBlock Text="Firewall" FontWeight="SemiBold" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button Grid.Column="1" Command="{Binding InstallAsWindowsServiceCommand}"
+                                        Background="#1E293B" BorderBrush="#334155" BorderThickness="1"
+                                        Foreground="#93C5FD" FontSize="10" Padding="6,5" CornerRadius="6"
+                                        HorizontalContentAlignment="Center"
+                                        ToolTip.Tip="Install background Windows Service to access this PC anytime unattended">
+                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                        <TextBlock Text="⚡" FontSize="10" />
+                                        <TextBlock Text="Service" FontWeight="SemiBold" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button Grid.Column="2" Command="{Binding ToggleLocalAgentCommand}"
+                                        Background="#1E293B" BorderBrush="#334155" BorderThickness="1"
+                                        Foreground="#E2E8F0" FontSize="10" Padding="8,5" CornerRadius="6"
+                                        ToolTip.Tip="Start / Stop Local Agent Listener">
+                                    <TextBlock Text="{Binding IsLocalAgentRunning, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                                </Button>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- SECTION 2: SAVED DEVICES HEADER & SEARCH -->
+                    <Border Grid.Row="1" Padding="14,10" BorderBrush="#1E293B" BorderThickness="0,1,0,1">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <TextBlock Text="Address Book" FontWeight="Bold" FontSize="13" Foreground="#F8FAFC" />
+                                    <Border Background="#1E293B" CornerRadius="10" Padding="6,1" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding TotalDevicesText}" Foreground="#94A3B8" FontSize="10" FontWeight="SemiBold" />
+                                    </Border>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Instant Search Box -->
+                            <TextBox Text="{Binding SearchFilter, Mode=TwoWay}"
+                                     PlaceholderText="🔍 Search by name, IP, or ID..."
+                                     Background="#080C14" Foreground="White" BorderBrush="#1E293B" CornerRadius="8"
+                                     FontSize="12" Padding="10,6" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- SECTION 3: SAVED DEVICE LIST -->
+                    <ScrollViewer Grid.Row="2">
+                        <ItemsControl ItemsSource="{Binding FilteredDevices}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="models:RemoteDevice">
+                                    <Border Background="#131C2E" Margin="12,5" CornerRadius="10" Padding="12"
+                                            BorderBrush="#1E293B" BorderThickness="1">
+                                        <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="6">
+                                            <!-- Title & Status -->
+                                            <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+                                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding PlatformIcon}" FontSize="15" VerticalAlignment="Center" />
+                                                    <TextBlock Text="{Binding Name}" FontWeight="Bold" Foreground="White" FontSize="13" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+
+                                                <!-- Status Badge -->
+                                                <Border Grid.Column="1" Background="{Binding StatusColor}" CornerRadius="10" Padding="7,2">
+                                                    <TextBlock Text="{Binding StatusBadgeText}" FontSize="9" FontWeight="Black" Foreground="White" />
+                                                </Border>
+                                            </Grid>
+
+                                            <!-- Host Details -->
+                                            <StackPanel Grid.Row="1" Spacing="2">
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <TextBlock Text="🌐" FontSize="10" Foreground="#64748B" VerticalAlignment="Center" />
+                                                    <TextBlock Text="{Binding DisplayEndpoint}" FontSize="11" Foreground="#94A3B8" FontWeight="SemiBold" />
+                                                </StackPanel>
+                                                <TextBlock Text="{Binding OperatingSystem, StringFormat='OS: {0}'}" FontSize="10" Foreground="#64748B" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding Id, StringFormat='ID: {0}'}" FontSize="10" Foreground="#64748B" />
+                                            </StackPanel>
+
+                                            <!-- Quick Action Buttons -->
+                                            <Grid Grid.Row="2" ColumnDefinitions="*,*,Auto" ColumnSpacing="6" Margin="0,4,0,0">
+                                                <Button Grid.Column="0"
+                                                        Command="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).ConnectDeviceDesktopCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        CornerRadius="6" Padding="6,5" Cursor="Hand">
+                                                    <Button.Background>
+                                                        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                                                            <GradientStop Offset="0" Color="#4F46E5" />
+                                                            <GradientStop Offset="1" Color="#2563EB" />
+                                                        </LinearGradientBrush>
+                                                    </Button.Background>
+                                                    <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Center">
+                                                        <TextBlock Text="🖥️" FontSize="11" VerticalAlignment="Center" />
+                                                        <TextBlock Text="Desktop" FontSize="11" FontWeight="Bold" Foreground="White" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                </Button>
+
+                                                <Button Grid.Column="1"
+                                                        Command="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).ConnectDeviceTerminalCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        CornerRadius="6" Padding="6,5" Cursor="Hand">
+                                                    <Button.Background>
+                                                        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                                                            <GradientStop Offset="0" Color="#059669" />
+                                                            <GradientStop Offset="1" Color="#10B981" />
+                                                        </LinearGradientBrush>
+                                                    </Button.Background>
+                                                    <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Center">
+                                                        <TextBlock Text="💻" FontSize="11" VerticalAlignment="Center" />
+                                                        <TextBlock Text="Terminal" FontSize="11" FontWeight="Bold" Foreground="White" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                </Button>
+
+                                                <Button Grid.Column="2" Content="🗑️"
+                                                        Command="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).DeleteDeviceCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        Background="#1E293B" Foreground="#EF4444" FontSize="11" CornerRadius="6"
+                                                        Padding="8,5" ToolTip.Tip="Remove from address book" />
+                                            </Grid>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+
+            <!-- SPLITTER -->
+            <GridSplitter Grid.Column="1" Width="1" Background="#1E293B" />
+
+            <!-- RIGHT PANEL: MULTI-SESSION TABS WORKSPACE -->
+            <Grid Grid.Column="2" Background="#080C14">
+                <!-- When sessions are active: TabControl -->
+                <TabControl ItemsSource="{Binding ActiveSessions}"
+                            SelectedItem="{Binding SelectedSession}"
+                            IsVisible="{Binding HasActiveSessions}"
+                            Background="#080C14">
+                    <TabControl.ItemTemplate>
+                        <DataTemplate DataType="vm:SessionTabViewModel">
+                            <StackPanel Orientation="Horizontal" Spacing="8" Margin="4,2">
+                                <TextBlock Text="{Binding SessionIcon}" FontSize="13" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding Title}" VerticalAlignment="Center" Foreground="White" FontSize="12" FontWeight="SemiBold" />
+                                <Border Background="#131C2E" BorderBrush="{Binding PingColor}" BorderThickness="1"
+                                        CornerRadius="4" Padding="5,1" IsVisible="{Binding IsConnected}">
+                                    <TextBlock Text="{Binding LatencyMs, StringFormat='{}{0}ms'}" FontSize="10" Foreground="{Binding PingColor}" FontWeight="Bold" />
+                                </Border>
+                                <Button Content="✕"
+                                        Command="{Binding CloseCommand}"
+                                        Background="Transparent" Foreground="#94A3B8"
+                                        Padding="4,1" FontSize="10" CornerRadius="4" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </TabControl.ItemTemplate>
+                    <TabControl.ContentTemplate>
+                        <DataTemplate DataType="vm:SessionTabViewModel">
+                            <ContentControl Content="{Binding}" />
+                        </DataTemplate>
+                    </TabControl.ContentTemplate>
+                </TabControl>
+
+                <!-- When NO sessions are active: Executive Dashboard / Welcome View -->
+                <Border Background="#080C14" IsVisible="{Binding !HasActiveSessions}" Padding="40">
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="28" MaxWidth="820">
+                        <!-- Hero Header -->
+                        <StackPanel Spacing="12" HorizontalAlignment="Center">
+                            <Border Width="68" Height="68" CornerRadius="18" HorizontalAlignment="Center">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                                        <GradientStop Offset="0" Color="#4F46E5" />
+                                        <GradientStop Offset="0.5" Color="#2563EB" />
+                                        <GradientStop Offset="1" Color="#06B6D4" />
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                                <TextBlock Text="⚡" FontSize="34" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+
+                            <TextBlock Text="Welcome to NexusRemote" FontSize="26" FontWeight="Black" Foreground="White" HorizontalAlignment="Center" LetterSpacing="0.5" />
+                            <TextBlock Text="High-Performance Remote Desktop &amp; Integrated ConPTY Terminal Manager"
+                                       Foreground="#94A3B8" FontSize="14" HorizontalAlignment="Center" TextAlignment="Center" />
+                        </StackPanel>
+
+                        <!-- 3 Quick Action Cards -->
+                        <Grid ColumnDefinitions="*,*,*" ColumnSpacing="16">
+                            <!-- Card 1: Remote Desktop -->
+                            <Border Grid.Column="0" Background="#131C2E" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="12" Padding="18">
+                                <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
+                                    <StackPanel Grid.Row="0" Spacing="6">
+                                        <Border Background="#1E293B" CornerRadius="8" Width="36" Height="36" HorizontalAlignment="Left">
+                                            <TextBlock Text="🖥️" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                        <TextBlock Text="Remote Desktop" FontSize="15" FontWeight="Bold" Foreground="White" />
+                                    </StackPanel>
+
+                                    <TextBlock Grid.Row="1" Text="Low-latency screen streaming with full mouse and keyboard input passthrough."
+                                               Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
+
+                                    <Button Grid.Row="2" Command="{Binding QuickConnectDesktopCommand}"
+                                            CornerRadius="8" Padding="12,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Cursor="Hand">
+                                        <Button.Background>
+                                            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                                                <GradientStop Offset="0" Color="#4F46E5" />
+                                                <GradientStop Offset="1" Color="#2563EB" />
+                                            </LinearGradientBrush>
+                                        </Button.Background>
+                                        <TextBlock Text="Connect Desktop" FontWeight="Bold" FontSize="12" Foreground="White" />
+                                    </Button>
+                                </Grid>
+                            </Border>
+
+                            <!-- Card 2: Interactive Terminal -->
+                            <Border Grid.Column="1" Background="#131C2E" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="12" Padding="18">
+                                <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
+                                    <StackPanel Grid.Row="0" Spacing="6">
+                                        <Border Background="#1E293B" CornerRadius="8" Width="36" Height="36" HorizontalAlignment="Left">
+                                            <TextBlock Text="💻" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                        <TextBlock Text="ConPTY Terminal" FontSize="15" FontWeight="Bold" Foreground="White" />
+                                    </StackPanel>
+
+                                    <TextBlock Grid.Row="1" Text="True Windows Pseudo Console with VT100 colors, PSReadLine autocomplete, and multi-tabs."
+                                               Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
+
+                                    <Button Grid.Row="2" Command="{Binding QuickConnectTerminalCommand}"
+                                            CornerRadius="8" Padding="12,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Cursor="Hand">
+                                        <Button.Background>
+                                            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                                                <GradientStop Offset="0" Color="#059669" />
+                                                <GradientStop Offset="1" Color="#10B981" />
+                                            </LinearGradientBrush>
+                                        </Button.Background>
+                                        <TextBlock Text="Open Terminal" FontWeight="Bold" FontSize="12" Foreground="White" />
+                                    </Button>
+                                </Grid>
+                            </Border>
+
+                            <!-- Card 3: LAN Auto Discovery -->
+                            <Border Grid.Column="2" Background="#131C2E" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="12" Padding="18">
+                                <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
+                                    <StackPanel Grid.Row="0" Spacing="6">
+                                        <Border Background="#1E293B" CornerRadius="8" Width="36" Height="36" HorizontalAlignment="Left">
+                                            <TextBlock Text="📡" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                        <TextBlock Text="LAN Auto-Discovery" FontSize="15" FontWeight="Bold" Foreground="White" />
+                                    </StackPanel>
+
+                                    <TextBlock Grid.Row="1" Text="Find other machines in your local network across physical Wi-Fi and Ethernet subnets."
+                                               Foreground="#94A3B8" FontSize="12" TextWrapping="Wrap" />
+
+                                    <Button Grid.Row="2" Command="{Binding ScanLanCommand}"
+                                            Background="#1E293B" BorderBrush="#334155" BorderThickness="1"
+                                            CornerRadius="8" Padding="12,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Cursor="Hand">
+                                        <TextBlock Text="Scan Network" FontWeight="Bold" FontSize="12" Foreground="#38BDF8" />
+                                    </Button>
+                                </Grid>
+                            </Border>
+                        </Grid>
+
+                        <!-- System Telemetry Bar -->
+                        <Border Background="#131C2E" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="12" Padding="16,12">
+                            <Grid ColumnDefinitions="*,*,*,*">
+                                <StackPanel Grid.Column="0" Spacing="2">
+                                    <TextBlock Text="AGENT STATUS" FontSize="10" FontWeight="Bold" Foreground="#64748B" />
+                                    <TextBlock Text="● Ready &amp; Listening" FontSize="12" FontWeight="SemiBold" Foreground="#34D399" />
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="1" Spacing="2">
+                                    <TextBlock Text="LOCAL ENDPOINT" FontSize="10" FontWeight="Bold" Foreground="#64748B" />
+                                    <TextBlock Text="{Binding LocalIpAddress, StringFormat='{}{0}:52100'}" FontSize="12" FontWeight="SemiBold" Foreground="#38BDF8" />
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="2" Spacing="2">
+                                    <TextBlock Text="SHELL ENGINE" FontSize="10" FontWeight="Bold" Foreground="#64748B" />
+                                    <TextBlock Text="Windows ConPTY" FontSize="12" FontWeight="SemiBold" Foreground="#F8FAFC" />
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="3" Spacing="2">
+                                    <TextBlock Text="ENCRYPTION" FontSize="10" FontWeight="Bold" Foreground="#64748B" />
+                                    <TextBlock Text="AES-GCM-256 (NXR1)" FontSize="12" FontWeight="SemiBold" Foreground="#A78BFA" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <!-- ============================================================== -->
+        <!-- BOTTOM STATUS BAR                                              -->
+        <!-- ============================================================== -->
+        <Border Grid.Row="2" Background="#0B111D" BorderBrush="#1E293B" BorderThickness="0,1,0,0" Padding="18,6">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Ellipse Width="6" Height="6" Fill="#38BDF8" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding StatusMessage}" Foreground="#94A3B8" FontSize="12" VerticalAlignment="Center" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
+                    <TextBlock Text="🔒 NXR1 Encrypted Stream" Foreground="#64748B" FontSize="11" />
+                    <TextBlock Text="⚡ ConPTY VT100" Foreground="#64748B" FontSize="11" />
+                    <TextBlock Text="C# .NET 10 Unified App" Foreground="#64748B" FontSize="11" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ============================================================== -->
+        <!-- ADD DEVICE MODAL OVERLAY                                       -->
+        <!-- ============================================================== -->
+        <Border Grid.Row="0" Grid.RowSpan="3"
+                Background="#B0040812"
+                IsVisible="{Binding IsAddModalOpen}">
+            <Border Background="#131C2E" BorderBrush="#334155" BorderThickness="1"
+                    CornerRadius="16" Padding="28" Width="440"
+                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel Spacing="18">
+                    <!-- Modal Header -->
+                    <Grid ColumnDefinitions="Auto,*">
+                        <Border Grid.Column="0" Background="#1E293B" CornerRadius="8" Width="36" Height="36" Margin="0,0,12,0">
+                            <TextBlock Text="➕" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="Add Remote Device" FontSize="17" FontWeight="Bold" Foreground="White" />
+                            <TextBlock Text="Save target machine details for 1-click access" FontSize="11" Foreground="#94A3B8" />
+                        </StackPanel>
+                    </Grid>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="DEVICE NAME / ALIAS" Foreground="#94A3B8" FontSize="10" FontWeight="Bold" />
+                        <TextBox Text="{Binding NewDevName, Mode=TwoWay}" PlaceholderText="e.g. Office PC, Ubuntu Server"
+                                 Background="#080C14" Foreground="White" BorderBrush="#1E293B" CornerRadius="8" Padding="10,8" />
+                    </StackPanel>
+
+                    <Grid ColumnDefinitions="3*,1*" ColumnSpacing="10">
+                        <StackPanel Grid.Column="0" Spacing="6">
+                            <TextBlock Text="IP ADDRESS OR HOSTNAME" Foreground="#94A3B8" FontSize="10" FontWeight="Bold" />
+                            <TextBox Text="{Binding NewDevHost, Mode=TwoWay}" PlaceholderText="192.168.1.50"
+                                     Background="#080C14" Foreground="White" BorderBrush="#1E293B" CornerRadius="8" Padding="10,8" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="6">
+                            <TextBlock Text="PORT" Foreground="#94A3B8" FontSize="10" FontWeight="Bold" />
+                            <TextBox Text="{Binding NewDevPort, Mode=TwoWay}" PlaceholderText="52100"
+                                     Background="#080C14" Foreground="White" BorderBrush="#1E293B" CornerRadius="8" Padding="10,8" />
+                        </StackPanel>
+                    </Grid>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="PASSWORD / PERMANENT TOKEN" Foreground="#94A3B8" FontSize="10" FontWeight="Bold" />
+                        <TextBox Text="{Binding NewDevPassword, Mode=TwoWay}" PlaceholderText="Enter agent password"
+                                 PasswordChar="●"
+                                 Background="#080C14" Foreground="White" BorderBrush="#1E293B" CornerRadius="8" Padding="10,8" />
+                    </StackPanel>
+
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="12" Margin="0,10,0,0">
+                        <Button Grid.Column="0" Content="Cancel"
+                                Command="{Binding CancelAddModalCommand}"
+                                Background="#1E293B" Foreground="#94A3B8" HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Center" CornerRadius="8" Padding="12,10" Cursor="Hand" />
+
+                        <Button Grid.Column="1"
+                                Command="{Binding ConfirmAddModalCommand}"
+                                CornerRadius="8" Padding="12,10" HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Center" Cursor="Hand">
+                            <Button.Background>
+                                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                                    <GradientStop Offset="0" Color="#4F46E5" />
+                                    <GradientStop Offset="1" Color="#2563EB" />
+                                </LinearGradientBrush>
+                            </Button.Background>
+                            <TextBlock Text="Save Host" FontWeight="Bold" FontSize="13" Foreground="White" />
+                        </Button>
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </Border>
+    </Grid>
+</Window>

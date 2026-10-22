@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/NexusRemote.Agent/NexusRemote.Agent.csproj" />
+    <Project Path="src/NexusRemote.Client/NexusRemote.Client.csproj" />
+    <Project Path="src/NexusRemote.Core/NexusRemote.Core.csproj" />
+    <Project Path="src/NexusRemote.Server/NexusRemote.Server.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/NexusRemote.Tests/NexusRemote.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,47 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="NexusRemote.Client.App"
+             xmlns:local="using:NexusRemote.Client"
+             RequestedThemeVariant="Dark">
+
+    <Application.DataTemplates>
+        <local:ViewLocator />
+    </Application.DataTemplates>
+
+    <Application.Styles>
+        <FluentTheme />
+        <Style Selector="TextBox">
+            <Setter Property="CornerRadius" Value="8" />
+        </Style>
+        <Style Selector="Button">
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="TabItem">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Padding" Value="12,8" />
+        </Style>
+    </Application.Styles>
+
+    <Application.Resources>
+        <!-- Modern Pro Dark Palette -->
+        <Color x:Key="WindowBgColor">#080C14</Color>
+        <Color x:Key="SidebarBgColor">#0B111D</Color>
+        <Color x:Key="HeaderBgColor">#0E1526</Color>
+        <Color x:Key="CardBgColor">#131C2E</Color>
+        <Color x:Key="CardBorderColor">#1E293B</Color>
+        <Color x:Key="AccentIndigo">#6366F1</Color>
+        <Color x:Key="AccentBlue">#38BDF8</Color>
+        <Color x:Key="AccentEmerald">#10B981</Color>
+
+        <SolidColorBrush x:Key="WindowBgBrush" Color="{StaticResource WindowBgColor}" />
+        <SolidColorBrush x:Key="SidebarBgBrush" Color="{StaticResource SidebarBgColor}" />
+        <SolidColorBrush x:Key="HeaderBgBrush" Color="{StaticResource HeaderBgColor}" />
+        <SolidColorBrush x:Key="CardBgBrush" Color="{StaticResource CardBgColor}" />
+        <SolidColorBrush x:Key="CardBorderBrush" Color="{StaticResource CardBorderColor}" />
+        <SolidColorBrush x:Key="AccentIndigoBrush" Color="{StaticResource AccentIndigo}" />
+        <SolidColorBrush x:Key="AccentBlueBrush" Color="{StaticResource AccentBlue}" />
+        <SolidColorBrush x:Key="AccentEmeraldBrush" Color="{StaticResource AccentEmerald}" />
+    </Application.Resources>
+</Application>
