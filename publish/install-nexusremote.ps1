@@ -134,11 +134,16 @@ else {
     Write-Host "[4/5] Skipping Mesh VPN installation (LAN-only mode)." -ForegroundColor Yellow
 }
 
-# 5. Optional Unattended Windows Service + Launch GUI
+# 5. Optional Interactive Unattended Background Agent (Session 1) + Launch GUI
 if ($InstallService) {
-    Write-Host "[5/5] Installing NexusRemote Unattended Windows Service..." -ForegroundColor Green
-    sc.exe create "NexusRemote" binPath= "`"$installedExe`" --service" start= auto displayname= "NexusRemote Unattended Agent" | Out-Null
-    sc.exe start "NexusRemote" | Out-Null
+    Write-Host "[5/5] Installing NexusRemote Interactive Unattended Agent (Session 1)..." -ForegroundColor Green
+    sc.exe stop NexusRemote 2>$null | Out-Null
+    sc.exe delete NexusRemote 2>$null | Out-Null
+    $action = New-ScheduledTaskAction -Execute $installedExe -Argument "--background"
+    $trigger = New-ScheduledTaskTrigger -AtLogOn
+    $principal = New-ScheduledTaskPrincipal -GroupId "BUILTIN\Users" -RunLevel Highest
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit (New-TimeSpan -Days 0)
+    Register-ScheduledTask -TaskName "NexusRemote Unattended Agent" -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
 } else {
     Write-Host "[5/5] Launching NexusRemote..." -ForegroundColor Green
 }

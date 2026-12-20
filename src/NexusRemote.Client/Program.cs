@@ -14,7 +14,13 @@ sealed class Program
     [STAThread]
     public static void Main(string[] args)
     {
-        // 1. Check for command-line service flags
+        // 1. Check for command-line service / silent user-session background flags
+        if (args.Any(a => a.Equals("--background", StringComparison.OrdinalIgnoreCase) || a.Equals("-b", StringComparison.OrdinalIgnoreCase)))
+        {
+            RunSilentUserSessionAgent(args);
+            return;
+        }
+
         if (args.Any(a => a.Equals("--service", StringComparison.OrdinalIgnoreCase) || a.Equals("-s", StringComparison.OrdinalIgnoreCase)))
         {
             RunHeadlessService(args);
@@ -37,6 +43,27 @@ sealed class Program
 
         // 2. Default: Launch Avalonia Desktop GUI
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+    }
+
+    /// <summary>
+    /// Runs the Agent silently with NO window inside the interactive user desktop session (Session 1).
+    /// Unlike a Session 0 Windows Service, this supports FULL Remote Desktop capture + SendInput + ConPTY Terminal!
+    /// </summary>
+    private static void RunSilentUserSessionAgent(string[] args)
+    {
+        var builder = Host.CreateDefaultBuilder(args)
+            .ConfigureServices((_, services) =>
+            {
+                services.AddHostedService<AgentService>();
+            })
+            .ConfigureLogging(logging =>
+            {
+                logging.ClearProviders();
+                logging.SetMinimumLevel(LogLevel.Warning);
+            });
+
+        var host = builder.Build();
+        host.Run();
     }
 
     private static void RunHeadlessService(string[] args)

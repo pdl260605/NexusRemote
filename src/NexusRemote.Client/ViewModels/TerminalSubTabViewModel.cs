@@ -54,6 +54,7 @@ public partial class TerminalSubTabViewModel : ObservableObject
 
     public void Resize(int cols, int rows)
     {
+        Buffer.Resize(cols, rows);
         _ = _client.SendTerminalResizeAsync(SessionId, cols, rows);
     }
 

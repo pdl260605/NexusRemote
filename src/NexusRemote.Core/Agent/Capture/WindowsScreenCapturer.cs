@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using SkiaSharp;
 
@@ -105,12 +106,21 @@ public class WindowsScreenCapturer : IScreenCapturer
     private int _width;
     private int _height;
     private byte[]? _pixelBuffer;
+    private readonly bool _isSessionZero;
 
     public int ScreenWidth => _width;
     public int ScreenHeight => _height;
 
     public WindowsScreenCapturer()
     {
+        try
+        {
+            _isSessionZero = Process.GetCurrentProcess().SessionId == 0;
+        }
+        catch
+        {
+            _isSessionZero = false;
+        }
         RefreshDimensions();
     }
 
@@ -156,14 +166,75 @@ public class WindowsScreenCapturer : IScreenCapturer
         }
     }
 
+    private byte[] RenderDiagnosticFrame(string headline, string detail1, string detail2, int quality)
+    {
+        int w = 1280;
+        int h = 720;
+        _width = w;
+        _height = h;
+
+        using var surface = SKSurface.Create(new SKImageInfo(w, h));
+        var canvas = surface.Canvas;
+        canvas.Clear(new SKColor(11, 17, 29));
+
+        using var cardPaint = new SKPaint { Color = new SKColor(19, 28, 46), IsAntialias = true };
+        canvas.DrawRoundRect(80, 120, w - 160, h - 240, 18, 18, cardPaint);
+
+        using var borderPaint = new SKPaint
+        {
+            Color = new SKColor(239, 68, 68),
+            Style = SKPaintStyle.Stroke,
+            StrokeWidth = 2,
+            IsAntialias = true
+        };
+        canvas.DrawRoundRect(80, 120, w - 160, h - 240, 18, 18, borderPaint);
+
+        using var titleFont = new SKFont { Size = 30 };
+        using var bodyFont = new SKFont { Size = 20 };
+        using var smallFont = new SKFont { Size = 16 };
+
+        using var titlePaint = new SKPaint { Color = new SKColor(248, 113, 113), IsAntialias = true };
+        using var bodyPaint = new SKPaint { Color = new SKColor(226, 232, 240), IsAntialias = true };
+        using var mutedPaint = new SKPaint { Color = new SKColor(148, 163, 184), IsAntialias = true };
+
+        canvas.DrawText(headline, 130, 210, SKTextAlign.Left, titleFont, titlePaint);
+        canvas.DrawText(detail1, 130, 285, SKTextAlign.Left, bodyFont, bodyPaint);
+        canvas.DrawText(detail2, 130, 330, SKTextAlign.Left, bodyFont, bodyPaint);
+        canvas.DrawText($"Host: {Environment.MachineName}  |  Session ID: {Process.GetCurrentProcess().SessionId}  |  {DateTime.Now:HH:mm:ss}",
+            130, 440, SKTextAlign.Left, smallFont, mutedPaint);
+        canvas.DrawText("Tip: Remote Terminal (ConPTY) works even in Session 0 / Locked screen.",
+            130, 480, SKTextAlign.Left, smallFont, mutedPaint);
+
+        using var image = surface.Snapshot();
+        using var data = image.Encode(SKEncodedImageFormat.Jpeg, Math.Clamp(quality, 40, 90));
+        return data.ToArray();
+    }
+
     public byte[]? CaptureFrame(int quality = 75)
     {
         lock (_captureLock)
         {
+            // Windows Session 0 Isolation blocks GDI screen capture & SendInput for Windows Services!
+            if (_isSessionZero)
+            {
+                return RenderDiagnosticFrame(
+                    "Desktop Unavailable: Agent is running in Windows Session 0 (Service)",
+                    "Windows blocks screen capture & mouse control inside Session 0 services.",
+                    "On the remote PC: click 'Service' in the updated NexusRemote.exe (or run NexusRemote.exe directly).",
+                    quality);
+            }
+
             RefreshDimensions();
 
             IntPtr hdcSrc = GetDC(IntPtr.Zero);
-            if (hdcSrc == IntPtr.Zero) return null;
+            if (hdcSrc == IntPtr.Zero)
+            {
+                return RenderDiagnosticFrame(
+                    "Desktop Capture Paused (Screen Locked or UAC Prompt Active)",
+                    "Windows temporarily restricts desktop capture during Lock Screen / UAC prompts.",
+                    "Unlock the remote desktop or dismiss the UAC dialog to resume live video.",
+                    quality);
+            }
 
             IntPtr hdcDest = CreateCompatibleDC(hdcSrc);
             IntPtr hBitmap = CreateCompatibleBitmap(hdcSrc, _width, _height);
@@ -172,9 +243,14 @@ public class WindowsScreenCapturer : IScreenCapturer
             try
             {
                 if (!BitBlt(hdcDest, 0, 0, _width, _height, hdcSrc, 0, 0, SRCCOPY))
-                    return null;
+                {
+                    return RenderDiagnosticFrame(
+                        "Desktop Capture Paused (Secure Desktop / Locked Screen)",
+                        "Windows GDI BitBlt was blocked (screen locked, RDP minimized, or UAC secure desktop).",
+                        "Unlock the remote PC screen or click inside the desktop session to resume streaming.",
+                        quality);
+                }
 
-                // Overlay the actual Windows cursor so remote user sees pointer / I-beam / resize arrows
                 DrawCursorOnDc(hdcDest);
 
                 var bmi = new BITMAPINFO();
@@ -200,7 +276,7 @@ public class WindowsScreenCapturer : IScreenCapturer
                 {
                     bitmap.InstallPixels(info, handle.AddrOfPinnedObject(), info.RowBytes);
                     using var image = SKImage.FromBitmap(bitmap);
-                    using var data = image.Encode(SKEncodedImageFormat.Jpeg, Math.Clamp(quality, 10, 100));
+                    using var data = image.Encode(SKEncodedImageFormat.Jpeg, Math.Clamp(quality, 15, 100));
                     return data.ToArray();
                 }
                 finally

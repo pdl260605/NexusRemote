@@ -36,6 +36,10 @@ public partial class RemoteDesktopSessionViewModel : SessionTabViewModel
     private int _frameCount;
     private DateTime _lastFpsTime = DateTime.UtcNow;
     private DateTime _lastMouseMoveUtc = DateTime.MinValue;
+    private Bitmap? _pendingBitmap;
+    private int _pendingWidth;
+    private int _pendingHeight;
+    private int _uiRenderScheduled;
 
     public string InputToggleText => IsInputControlEnabled ? "🖱️ Control: ON" : "👁️ View Only";
     public string InputToggleColor => IsInputControlEnabled ? "#10B981" : "#F59E0B";
@@ -56,6 +60,12 @@ public partial class RemoteDesktopSessionViewModel : SessionTabViewModel
         StatusText = "Connected";
 
         client.FrameReceived += OnFrameReceived;
+
+        // Immediately display the first frame if it arrived during ConnectAsync
+        if (client.LatestFrame != null)
+        {
+            OnFrameReceived(client.LatestFrame);
+        }
     }
 
     private void OnFrameReceived(ScreenFramePacket frame)
@@ -67,31 +77,43 @@ public partial class RemoteDesktopSessionViewModel : SessionTabViewModel
             using var ms = new MemoryStream(frame.Data);
             var bitmap = new Bitmap(ms);
 
-            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-            {
-                var old = CurrentFrame;
-                CurrentFrame = bitmap;
-                old?.Dispose();
+            // Coalesce burst frames: keep only the newest decoded bitmap so UI never lags over Internet
+            var superseded = System.Threading.Interlocked.Exchange(ref _pendingBitmap, bitmap);
+            superseded?.Dispose();
+            System.Threading.Interlocked.Exchange(ref _pendingWidth, frame.Width);
+            System.Threading.Interlocked.Exchange(ref _pendingHeight, frame.Height);
 
-                if (frame.Width > 0 && frame.Height > 0)
+            if (System.Threading.Interlocked.CompareExchange(ref _uiRenderScheduled, 1, 0) == 0)
+            {
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                 {
-                    if (ScreenWidth != frame.Width || ScreenHeight != frame.Height)
+                    System.Threading.Interlocked.Exchange(ref _uiRenderScheduled, 0);
+                    var next = System.Threading.Interlocked.Exchange(ref _pendingBitmap, null);
+                    if (next == null) return;
+
+                    var old = CurrentFrame;
+                    CurrentFrame = next;
+                    old?.Dispose();
+
+                    int w = System.Threading.Volatile.Read(ref _pendingWidth);
+                    int h = System.Threading.Volatile.Read(ref _pendingHeight);
+                    if (w > 0 && h > 0 && (ScreenWidth != w || ScreenHeight != h))
                     {
-                        ScreenWidth = frame.Width;
-                        ScreenHeight = frame.Height;
+                        ScreenWidth = w;
+                        ScreenHeight = h;
                         ResolutionText = $"{ScreenWidth}×{ScreenHeight}";
                     }
-                }
 
-                _frameCount++;
-                var now = DateTime.UtcNow;
-                if ((now - _lastFpsTime).TotalSeconds >= 1.0)
-                {
-                    Fps = _frameCount;
-                    _frameCount = 0;
-                    _lastFpsTime = now;
-                }
-            });
+                    _frameCount++;
+                    var now = DateTime.UtcNow;
+                    if ((now - _lastFpsTime).TotalSeconds >= 1.0)
+                    {
+                        Fps = _frameCount;
+                        _frameCount = 0;
+                        _lastFpsTime = now;
+                    }
+                });
+            }
         }
         catch
         {
@@ -206,6 +228,8 @@ public partial class RemoteDesktopSessionViewModel : SessionTabViewModel
     public override void Dispose()
     {
         Client.FrameReceived -= OnFrameReceived;
+        var pending = System.Threading.Interlocked.Exchange(ref _pendingBitmap, null);
+        pending?.Dispose();
         CurrentFrame?.Dispose();
         CurrentFrame = null;
         base.Dispose();

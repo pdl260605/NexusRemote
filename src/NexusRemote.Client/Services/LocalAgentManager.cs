@@ -186,44 +186,54 @@ New-NetFirewallRule -DisplayName 'NexusRemote Agent (UDP 52101)' -Direction Inbo
         }
     }
 
+    /// <summary>
+    /// Installs NexusRemote as an elevated silent background agent inside the interactive user session (Session 1)
+    /// via Windows Task Scheduler (so BOTH Remote Desktop capture + SendInput AND Remote Terminal work unattended!),
+    /// and removes any legacy Session 0 sc.exe service that would block GDI screen capture.
+    /// </summary>
     public static bool InstallWindowsService()
     {
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return false;
 
         try
         {
-            // Auto configure firewall during service installation
-            ConfigureWindowsFirewall();
-
             string exePath = Process.GetCurrentProcess().MainModule?.FileName ?? string.Empty;
             if (string.IsNullOrEmpty(exePath)) return false;
+            string escapedExe = exePath.Replace("'", "''");
 
-            // Use sc.exe create "NexusRemote" binPath= "\"C:\path\to\NexusRemote.exe\" --service" start= auto
+            string script = $@"
+# 1. Remove any legacy Session 0 Windows Service (Session 0 blocks Remote Desktop screen capture!)
+sc.exe stop NexusRemote 2>$null | Out-Null
+sc.exe delete NexusRemote 2>$null | Out-Null
+
+# 2. Configure Firewall (remove all blocking rules + allow TCP 52100 & UDP 52101)
+Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object {{ $_.DisplayName -match 'nexusremote' }} | Remove-NetFirewallRule -ErrorAction SilentlyContinue
+New-NetFirewallRule -DisplayName 'NexusRemote Agent (TCP 52100)' -Direction Inbound -LocalPort 52100 -Protocol TCP -Action Allow -Profile Any -EdgeTraversalPolicy Allow | Out-Null
+New-NetFirewallRule -DisplayName 'NexusRemote Agent (UDP 52101)' -Direction Inbound -LocalPort 52101 -Protocol UDP -Action Allow -Profile Any | Out-Null
+New-NetFirewallRule -DisplayName 'NexusRemote App' -Direction Inbound -Program '{escapedExe}' -Action Allow -Profile Any -EdgeTraversalPolicy Allow | Out-Null
+
+# 3. Register interactive User-Session background logon task (runs silently in Session 1 with FULL Desktop + Terminal support!)
+$action = New-ScheduledTaskAction -Execute '{escapedExe}' -Argument '--background'
+$trigger = New-ScheduledTaskTrigger -AtLogOn
+$principal = New-ScheduledTaskPrincipal -GroupId 'BUILTIN\Users' -RunLevel Highest
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit (New-TimeSpan -Days 0)
+Register-ScheduledTask -TaskName 'NexusRemote Unattended Agent' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
+";
+
+            string encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script));
+
             var startInfo = new ProcessStartInfo
             {
-                FileName = "sc.exe",
-                Arguments = $"create \"NexusRemote\" binPath= \"\\\"{exePath}\\\" --service\" start= auto displayname= \"NexusRemote Unattended Agent\"",
+                FileName = "powershell.exe",
+                Arguments = $"-NoProfile -ExecutionPolicy Bypass -EncodedCommand {encoded}",
                 Verb = "runas",
                 UseShellExecute = true,
                 CreateNoWindow = true
             };
 
             using var p = Process.Start(startInfo);
-            p?.WaitForExit(5000);
-
-            // Start service
-            var startProc = new ProcessStartInfo
-            {
-                FileName = "sc.exe",
-                Arguments = "start \"NexusRemote\"",
-                Verb = "runas",
-                UseShellExecute = true,
-                CreateNoWindow = true
-            };
-            using var p2 = Process.Start(startProc);
-            p2?.WaitForExit(5000);
-
-            return true;
+            p?.WaitForExit(12000);
+            return p?.ExitCode == 0;
         }
         catch
         {
@@ -237,29 +247,24 @@ New-NetFirewallRule -DisplayName 'NexusRemote Agent (UDP 52101)' -Direction Inbo
 
         try
         {
-            var stopInfo = new ProcessStartInfo
+            const string script = @"
+sc.exe stop NexusRemote 2>$null | Out-Null
+sc.exe delete NexusRemote 2>$null | Out-Null
+Unregister-ScheduledTask -TaskName 'NexusRemote Unattended Agent' -Confirm:$false -ErrorAction SilentlyContinue
+";
+            string encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script));
+
+            var startInfo = new ProcessStartInfo
             {
-                FileName = "sc.exe",
-                Arguments = "stop \"NexusRemote\"",
+                FileName = "powershell.exe",
+                Arguments = $"-NoProfile -ExecutionPolicy Bypass -EncodedCommand {encoded}",
                 Verb = "runas",
                 UseShellExecute = true,
                 CreateNoWindow = true
             };
-            using var p1 = Process.Start(stopInfo);
-            p1?.WaitForExit(5000);
-
-            var deleteInfo = new ProcessStartInfo
-            {
-                FileName = "sc.exe",
-                Arguments = "delete \"NexusRemote\"",
-                Verb = "runas",
-                UseShellExecute = true,
-                CreateNoWindow = true
-            };
-            using var p2 = Process.Start(deleteInfo);
-            p2?.WaitForExit(5000);
-
-            return true;
+            using var p = Process.Start(startInfo);
+            p?.WaitForExit(8000);
+            return p?.ExitCode == 0;
         }
         catch
         {

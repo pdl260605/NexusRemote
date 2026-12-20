@@ -301,4 +301,59 @@ public class ReleaseHardeningTests
         listener.Stop();
         await Task.WhenAny(acceptTask, Task.Delay(1000));
     }
+
+    [Fact]
+    public void AnsiTerminalBuffer_FullScreenScrollback_CursorPositionNeverOverwritesHistory()
+    {
+        var buf = new AnsiTerminalBuffer(cols: 80, rows: 10);
+
+        // Fill 25 lines so 16 lines scroll into immutable scrollback
+        for (int i = 0; i < 25; i++)
+        {
+            buf.AppendText($"history-line-{i}\r\n");
+        }
+
+        // Now ConPTY sends viewport-relative cursor positioning (row 10, col 1) and redraws prompt
+        buf.AppendText("\x1b[10;1H\x1b[2KPS C:\\> echo ok");
+        buf.AppendText("\x1b[1;1H\x1b[2KVIEWPORT-TOP");
+
+        // Scrollback lines 0..9 must remain 100% untouched (no overlapping!)
+        Assert.Equal("history-line-0", buf.GetLineText(0));
+        Assert.Equal("history-line-9", buf.GetLineText(9));
+
+        // Active viewport bottom line must contain the clean redrawn prompt
+        int lastDisplayRow = buf.TotalRows - 1;
+        Assert.Equal("PS C:\\> echo ok", buf.GetLineText(lastDisplayRow));
+        Assert.Equal("VIEWPORT-TOP", buf.GetLineText(buf.TotalRows - 10));
+    }
+
+    [Fact]
+    public void AnsiTerminalBuffer_AlternateScreenBuffer_RestoresMainScreenCleanly()
+    {
+        var buf = new AnsiTerminalBuffer(cols: 80, rows: 10);
+        buf.AppendText("main-prompt> ");
+
+        // Enter alternate screen (like nano/vim/htop)
+        buf.AppendText("\x1b[?1049h\x1b[1;1HGNU nano editor");
+        Assert.Equal("GNU nano editor", buf.GetLineText(0));
+
+        // Leave alternate screen -> original main screen must be restored
+        buf.AppendText("\x1b[?1049l");
+        Assert.Equal("main-prompt> ", buf.GetLineText(0));
+    }
+
+    [Fact]
+    public void WindowsScreenCapturer_ProducesValidJpegFrame()
+    {
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return;
+
+        using var capturer = new WindowsScreenCapturer();
+        byte[]? jpeg = capturer.CaptureFrame(60);
+
+        Assert.NotNull(jpeg);
+        Assert.True(jpeg!.Length > 100);
+        // JPEG SOI marker 0xFF 0xD8
+        Assert.Equal(0xFF, jpeg[0]);
+        Assert.Equal(0xD8, jpeg[1]);
+    }
 }

@@ -20,6 +20,7 @@ public class AgentConnectionClient : IDisposable
     public RemoteDevice TargetDevice { get; }
     public SessionType SessionType { get; }
     public bool IsConnected => !_isDisposed && _tcpClient != null && _tcpClient.Connected;
+    public ScreenFramePacket? LatestFrame { get; private set; }
 
     public event Action<ScreenFramePacket>? FrameReceived;
     public event Action<string>? TerminalOutputReceived;
@@ -196,6 +197,7 @@ public class AgentConnectionClient : IDisposable
                 switch (type)
                 {
                     case PacketType.ScreenFrame when packet is ScreenFramePacket frame:
+                        LatestFrame = frame;
                         FrameReceived?.Invoke(frame);
                         break;
 

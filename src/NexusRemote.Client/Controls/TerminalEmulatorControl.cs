@@ -85,6 +85,11 @@ public class TerminalEmulatorControl : Control
             if (change.NewValue is AnsiTerminalBuffer newBuf)
             {
                 newBuf.BufferUpdated += OnBufferUpdated;
+                if (Bounds.Width > 50 && Bounds.Height > 50)
+                {
+                    var (cols, rows) = GetGridDimensions();
+                    newBuf.Resize(cols, rows);
+                }
             }
             ClearSelection();
             _scrollOffset = 0;
@@ -126,6 +131,8 @@ public class TerminalEmulatorControl : Control
         if (Bounds.Width > 50 && Bounds.Height > 50)
         {
             var (cols, rows) = GetGridDimensions();
+            Buffer?.Resize(cols, rows);
+            ScrollToBottom();
             TerminalResized?.Invoke(cols, rows);
         }
     }

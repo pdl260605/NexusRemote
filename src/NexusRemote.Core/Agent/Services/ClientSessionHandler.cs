@@ -113,13 +113,15 @@ public class ClientSessionHandler : IDisposable
     private async Task RunScreenStreamLoopAsync(CancellationToken ct)
     {
         long frameIndex = 0;
+        int adaptiveQuality = _currentQuality;
 
         while (!ct.IsCancellationRequested && _tcpClient.Connected)
         {
-            int intervalMs = Math.Max(10, 1000 / Math.Clamp(_currentFps, 1, 60));
-            var startTime = DateTime.UtcNow;
+            int targetIntervalMs = Math.Max(16, 1000 / Math.Clamp(_currentFps, 1, 60));
+            var frameStart = DateTime.UtcNow;
 
-            byte[]? frameData = _screenCapturer.CaptureFrame(_currentQuality);
+            int effectiveQuality = Math.Clamp(Math.Min(_currentQuality, adaptiveQuality), 35, 95);
+            byte[]? frameData = _screenCapturer.CaptureFrame(effectiveQuality);
             if (frameData != null && frameData.Length > 0)
             {
                 var framePacket = new ScreenFramePacket
@@ -133,6 +135,7 @@ public class ClientSessionHandler : IDisposable
                     Data = frameData
                 };
 
+                var sendStart = DateTime.UtcNow;
                 await _streamLock.WaitAsync(ct).ConfigureAwait(false);
                 try
                 {
@@ -142,14 +145,25 @@ public class ClientSessionHandler : IDisposable
                 {
                     _streamLock.Release();
                 }
+
+                double sendMs = (DateTime.UtcNow - sendStart).TotalMilliseconds;
+
+                // Adaptive bandwidth control for Internet / Tailscale DERP connections:
+                // If writing a frame takes >100ms, lower quality to keep latency crisp & never starve input/heartbeat!
+                if (sendMs > 120)
+                {
+                    adaptiveQuality = Math.Max(40, adaptiveQuality - 10);
+                }
+                else if (sendMs < 35 && adaptiveQuality < _currentQuality)
+                {
+                    adaptiveQuality = Math.Min(_currentQuality, adaptiveQuality + 5);
+                }
             }
 
-            var elapsed = (DateTime.UtcNow - startTime).TotalMilliseconds;
-            int delay = (int)Math.Max(0, intervalMs - elapsed);
-            if (delay > 0)
-            {
-                await Task.Delay(delay, ct).ConfigureAwait(false);
-            }
+            var elapsed = (DateTime.UtcNow - frameStart).TotalMilliseconds;
+            // Always yield at least 15ms so HeartbeatPong & InputEvent never starve on slow Internet links
+            int delay = Math.Max(15, (int)(targetIntervalMs - elapsed));
+            await Task.Delay(delay, ct).ConfigureAwait(false);
         }
     }
 
