@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Hosting;
@@ -28,8 +29,17 @@ public class AgentService : BackgroundService
     public AgentConfig Config => _config;
     public bool IsRunning => _tcpListener != null;
 
+    [DllImport("user32.dll")]
+    private static extern bool SetProcessDpiAwarenessContext(IntPtr dpiContext);
+
+    private static readonly IntPtr DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = new(-4);
+
     public AgentService(ILogger<AgentService>? logger = null, AgentConfig? config = null)
     {
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            try { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); } catch { }
+        }
         _logger = logger;
         _config = config ?? AgentConfig.LoadOrCreate();
         _screenCapturer = ScreenCapturerFactory.Create();

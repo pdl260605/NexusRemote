@@ -1,5 +1,4 @@
 using System;
-using System.IO;
 using System.Runtime.InteropServices;
 using SkiaSharp;
 
@@ -11,6 +10,8 @@ public class WindowsScreenCapturer : IScreenCapturer
     private const int SM_CXSCREEN = 0;
     private const int SM_CYSCREEN = 1;
     private const int DIB_RGB_COLORS = 0;
+    private const int CURSOR_SHOWING = 0x00000001;
+    private const int DI_NORMAL = 0x0003;
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetDC(IntPtr hwnd);
@@ -42,6 +43,41 @@ public class WindowsScreenCapturer : IScreenCapturer
     [DllImport("user32.dll")]
     private static extern int GetSystemMetrics(int nIndex);
 
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorInfo(ref CURSORINFO pci);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetIconInfo(IntPtr hIcon, out ICONINFO piconinfo);
+
+    [DllImport("user32.dll")]
+    private static extern bool DrawIconEx(IntPtr hdc, int xLeft, int yTop, IntPtr hIcon, int cxWidth, int cyHeight, int istepIfAniCur, IntPtr hbrFlickerFreeDraw, int diFlags);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT
+    {
+        public int x;
+        public int y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CURSORINFO
+    {
+        public int cbSize;
+        public int flags;
+        public IntPtr hCursor;
+        public POINT ptScreenPos;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ICONINFO
+    {
+        public bool fIcon;
+        public int xHotspot;
+        public int yHotspot;
+        public IntPtr hbmMask;
+        public IntPtr hbmColor;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct BITMAPINFOHEADER
     {
@@ -65,6 +101,7 @@ public class WindowsScreenCapturer : IScreenCapturer
         public uint bmiColors;
     }
 
+    private readonly object _captureLock = new();
     private int _width;
     private int _height;
     private byte[]? _pixelBuffer;
@@ -92,64 +129,100 @@ public class WindowsScreenCapturer : IScreenCapturer
         }
     }
 
-    public byte[]? CaptureFrame(int quality = 75)
+    private static void DrawCursorOnDc(IntPtr hdcDest)
     {
-        RefreshDimensions();
-
-        IntPtr hdcSrc = GetDC(IntPtr.Zero);
-        if (hdcSrc == IntPtr.Zero) return null;
-
-        IntPtr hdcDest = CreateCompatibleDC(hdcSrc);
-        IntPtr hBitmap = CreateCompatibleBitmap(hdcSrc, _width, _height);
-        IntPtr hOld = SelectObject(hdcDest, hBitmap);
-
         try
         {
-            BitBlt(hdcDest, 0, 0, _width, _height, hdcSrc, 0, 0, SRCCOPY);
+            var ci = new CURSORINFO { cbSize = Marshal.SizeOf<CURSORINFO>() };
+            if (!GetCursorInfo(ref ci) || ci.flags != CURSOR_SHOWING || ci.hCursor == IntPtr.Zero)
+                return;
 
-            var bmi = new BITMAPINFO();
-            bmi.bmiHeader.biSize = (uint)Marshal.SizeOf<BITMAPINFOHEADER>();
-            bmi.bmiHeader.biWidth = _width;
-            bmi.bmiHeader.biHeight = -_height; // Top-down DIB
-            bmi.bmiHeader.biPlanes = 1;
-            bmi.bmiHeader.biBitCount = 32;
-            bmi.bmiHeader.biCompression = 0; // BI_RGB
+            int x = ci.ptScreenPos.x;
+            int y = ci.ptScreenPos.y;
 
-            if (_pixelBuffer == null || _pixelBuffer.Length != _width * _height * 4)
+            if (GetIconInfo(ci.hCursor, out var iconInfo))
             {
-                _pixelBuffer = new byte[_width * _height * 4];
+                x -= iconInfo.xHotspot;
+                y -= iconInfo.yHotspot;
+                if (iconInfo.hbmMask != IntPtr.Zero) DeleteObject(iconInfo.hbmMask);
+                if (iconInfo.hbmColor != IntPtr.Zero) DeleteObject(iconInfo.hbmColor);
             }
 
-            int lines = GetDIBits(hdcDest, hBitmap, 0, (uint)_height, _pixelBuffer, ref bmi, DIB_RGB_COLORS);
-            if (lines == 0) return null;
+            DrawIconEx(hdcDest, x, y, ci.hCursor, 0, 0, 0, IntPtr.Zero, DI_NORMAL);
+        }
+        catch
+        {
+            // Ignore cursor drawing errors
+        }
+    }
 
-            // Convert BGRA bytes to SKBitmap and encode to JPEG
-            var info = new SKImageInfo(_width, _height, SKColorType.Bgra8888, SKAlphaType.Premul);
-            using var bitmap = new SKBitmap();
-            GCHandle handle = GCHandle.Alloc(_pixelBuffer, GCHandleType.Pinned);
+    public byte[]? CaptureFrame(int quality = 75)
+    {
+        lock (_captureLock)
+        {
+            RefreshDimensions();
+
+            IntPtr hdcSrc = GetDC(IntPtr.Zero);
+            if (hdcSrc == IntPtr.Zero) return null;
+
+            IntPtr hdcDest = CreateCompatibleDC(hdcSrc);
+            IntPtr hBitmap = CreateCompatibleBitmap(hdcSrc, _width, _height);
+            IntPtr hOld = SelectObject(hdcDest, hBitmap);
+
             try
             {
-                bitmap.InstallPixels(info, handle.AddrOfPinnedObject(), info.RowBytes);
-                using var image = SKImage.FromBitmap(bitmap);
-                using var data = image.Encode(SKEncodedImageFormat.Jpeg, Math.Clamp(quality, 10, 100));
-                return data.ToArray();
+                if (!BitBlt(hdcDest, 0, 0, _width, _height, hdcSrc, 0, 0, SRCCOPY))
+                    return null;
+
+                // Overlay the actual Windows cursor so remote user sees pointer / I-beam / resize arrows
+                DrawCursorOnDc(hdcDest);
+
+                var bmi = new BITMAPINFO();
+                bmi.bmiHeader.biSize = (uint)Marshal.SizeOf<BITMAPINFOHEADER>();
+                bmi.bmiHeader.biWidth = _width;
+                bmi.bmiHeader.biHeight = -_height; // Top-down DIB
+                bmi.bmiHeader.biPlanes = 1;
+                bmi.bmiHeader.biBitCount = 32;
+                bmi.bmiHeader.biCompression = 0; // BI_RGB
+
+                if (_pixelBuffer == null || _pixelBuffer.Length != _width * _height * 4)
+                {
+                    _pixelBuffer = new byte[_width * _height * 4];
+                }
+
+                int lines = GetDIBits(hdcDest, hBitmap, 0, (uint)_height, _pixelBuffer, ref bmi, DIB_RGB_COLORS);
+                if (lines == 0) return null;
+
+                var info = new SKImageInfo(_width, _height, SKColorType.Bgra8888, SKAlphaType.Opaque);
+                using var bitmap = new SKBitmap();
+                GCHandle handle = GCHandle.Alloc(_pixelBuffer, GCHandleType.Pinned);
+                try
+                {
+                    bitmap.InstallPixels(info, handle.AddrOfPinnedObject(), info.RowBytes);
+                    using var image = SKImage.FromBitmap(bitmap);
+                    using var data = image.Encode(SKEncodedImageFormat.Jpeg, Math.Clamp(quality, 10, 100));
+                    return data.ToArray();
+                }
+                finally
+                {
+                    handle.Free();
+                }
             }
             finally
             {
-                handle.Free();
+                SelectObject(hdcDest, hOld);
+                DeleteObject(hBitmap);
+                DeleteDC(hdcDest);
+                ReleaseDC(IntPtr.Zero, hdcSrc);
             }
-        }
-        finally
-        {
-            SelectObject(hdcDest, hOld);
-            DeleteObject(hBitmap);
-            DeleteDC(hdcDest);
-            ReleaseDC(IntPtr.Zero, hdcSrc);
         }
     }
 
     public void Dispose()
     {
-        _pixelBuffer = null;
+        lock (_captureLock)
+        {
+            _pixelBuffer = null;
+        }
     }
 }

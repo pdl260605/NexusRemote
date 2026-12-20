@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using NexusRemote.Core.Models;
 
@@ -11,6 +12,7 @@ namespace NexusRemote.Core.Storage;
 public class DeviceStore
 {
     private readonly string _filePath;
+    private readonly SemaphoreSlim _fileLock = new(1, 1);
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
     public DeviceStore(string? customPath = null)
@@ -34,6 +36,19 @@ public class DeviceStore
 
     public async Task<List<RemoteDevice>> LoadDevicesAsync()
     {
+        await _fileLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            return await LoadDevicesUnsafeAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _fileLock.Release();
+        }
+    }
+
+    private async Task<List<RemoteDevice>> LoadDevicesUnsafeAsync()
+    {
         if (!File.Exists(_filePath))
         {
             return new List<RemoteDevice>();
@@ -41,7 +56,7 @@ public class DeviceStore
 
         try
         {
-            using var stream = File.OpenRead(_filePath);
+            using var stream = new FileStream(_filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             var devices = await JsonSerializer.DeserializeAsync<List<RemoteDevice>>(stream, JsonOptions).ConfigureAwait(false);
             return devices ?? new List<RemoteDevice>();
         }
@@ -53,6 +68,20 @@ public class DeviceStore
 
     public async Task SaveDevicesAsync(IEnumerable<RemoteDevice> devices)
     {
+        var snapshot = devices.ToList();
+        await _fileLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await SaveDevicesUnsafeAsync(snapshot).ConfigureAwait(false);
+        }
+        finally
+        {
+            _fileLock.Release();
+        }
+    }
+
+    private async Task SaveDevicesUnsafeAsync(List<RemoteDevice> devices)
+    {
         try
         {
             string? dir = Path.GetDirectoryName(_filePath);
@@ -61,8 +90,14 @@ public class DeviceStore
                 Directory.CreateDirectory(dir);
             }
 
-            using var stream = File.Create(_filePath);
-            await JsonSerializer.SerializeAsync(stream, devices.ToList(), JsonOptions).ConfigureAwait(false);
+            string tempPath = _filePath + ".tmp";
+            using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                await JsonSerializer.SerializeAsync(stream, devices, JsonOptions).ConfigureAwait(false);
+                await stream.FlushAsync().ConfigureAwait(false);
+            }
+
+            File.Move(tempPath, _filePath, overwrite: true);
         }
         catch
         {
@@ -72,35 +107,52 @@ public class DeviceStore
 
     public async Task AddOrUpdateDeviceAsync(RemoteDevice device)
     {
-        var list = await LoadDevicesAsync().ConfigureAwait(false);
-        var existing = list.FirstOrDefault(d => d.Id.Equals(device.Id, StringComparison.OrdinalIgnoreCase) ||
-                                               (d.IpAddress == device.IpAddress && d.Port == device.Port && !string.IsNullOrEmpty(d.IpAddress)));
-        if (existing != null)
+        await _fileLock.WaitAsync().ConfigureAwait(false);
+        try
         {
-            existing.Name = string.IsNullOrEmpty(device.Name) ? existing.Name : device.Name;
-            existing.Hostname = string.IsNullOrEmpty(device.Hostname) ? existing.Hostname : device.Hostname;
-            existing.IpAddress = device.IpAddress;
-            existing.Port = device.Port;
-            existing.OperatingSystem = string.IsNullOrEmpty(device.OperatingSystem) ? existing.OperatingSystem : device.OperatingSystem;
-            if (!string.IsNullOrEmpty(device.AuthToken))
-            {
-                existing.AuthToken = device.AuthToken;
-            }
-            existing.LastSeen = device.LastSeen;
-            existing.Status = device.Status;
-        }
-        else
-        {
-            list.Add(device);
-        }
+            var list = await LoadDevicesUnsafeAsync().ConfigureAwait(false);
+            var existing = list.FirstOrDefault(d =>
+                (!string.IsNullOrEmpty(device.Id) && d.Id.Equals(device.Id, StringComparison.OrdinalIgnoreCase)) ||
+                (d.IpAddress == device.IpAddress && d.Port == device.Port && !string.IsNullOrEmpty(d.IpAddress)));
 
-        await SaveDevicesAsync(list).ConfigureAwait(false);
+            if (existing != null)
+            {
+                if (!string.IsNullOrEmpty(device.Name)) existing.Name = device.Name;
+                if (!string.IsNullOrEmpty(device.Hostname)) existing.Hostname = device.Hostname;
+                existing.IpAddress = device.IpAddress;
+                existing.Port = device.Port;
+                if (!string.IsNullOrEmpty(device.OperatingSystem)) existing.OperatingSystem = device.OperatingSystem;
+                if (!string.IsNullOrEmpty(device.AuthToken)) existing.AuthToken = device.AuthToken;
+                if (!string.IsNullOrEmpty(device.Group)) existing.Group = device.Group;
+                existing.Notes = device.Notes ?? existing.Notes;
+                existing.LastSeen = device.LastSeen;
+                existing.Status = device.Status;
+            }
+            else
+            {
+                list.Add(device);
+            }
+
+            await SaveDevicesUnsafeAsync(list).ConfigureAwait(false);
+        }
+        finally
+        {
+            _fileLock.Release();
+        }
     }
 
     public async Task RemoveDeviceAsync(string deviceId)
     {
-        var list = await LoadDevicesAsync().ConfigureAwait(false);
-        list.RemoveAll(d => d.Id.Equals(deviceId, StringComparison.OrdinalIgnoreCase));
-        await SaveDevicesAsync(list).ConfigureAwait(false);
+        await _fileLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var list = await LoadDevicesUnsafeAsync().ConfigureAwait(false);
+            list.RemoveAll(d => d.Id.Equals(deviceId, StringComparison.OrdinalIgnoreCase));
+            await SaveDevicesUnsafeAsync(list).ConfigureAwait(false);
+        }
+        finally
+        {
+            _fileLock.Release();
+        }
     }
 }

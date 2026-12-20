@@ -1,6 +1,7 @@
 using System;
 using System.Collections.ObjectModel;
 using System.Linq;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using NexusRemote.Client.Services;
@@ -18,6 +19,10 @@ public partial class RemoteTerminalSessionViewModel : SessionTabViewModel
     private TerminalSubTabViewModel? _selectedShellTab;
 
     private int _tabCounter = 1;
+    private int _lastCols = 120;
+    private int _lastRows = 30;
+
+    public event Action? FocusRequested;
 
     public RemoteTerminalSessionViewModel(RemoteDevice device, AgentConnectionClient client)
         : base(device, SessionType.Terminal, client)
@@ -25,8 +30,10 @@ public partial class RemoteTerminalSessionViewModel : SessionTabViewModel
         IsConnected = true;
         StatusText = "ConPTY Shell Connected";
 
-        // Create default initial shell tab
-        var defaultTab = new TerminalSubTabViewModel("default", "PowerShell #1", "powershell", client);
+        var defaultTab = new TerminalSubTabViewModel("default", "PowerShell #1", "powershell", client)
+        {
+            IsSelected = true
+        };
         defaultTab.RequestClose += OnSubTabClose;
         ShellTabs.Add(defaultTab);
         SelectedShellTab = defaultTab;
@@ -35,18 +42,28 @@ public partial class RemoteTerminalSessionViewModel : SessionTabViewModel
         client.TerminalOutputReceived += OnLegacyOutputReceived;
     }
 
+    partial void OnSelectedShellTabChanged(TerminalSubTabViewModel? value)
+    {
+        foreach (var tab in ShellTabs)
+        {
+            tab.IsSelected = ReferenceEquals(tab, value);
+        }
+        value?.Resize(_lastCols, _lastRows);
+        FocusRequested?.Invoke();
+    }
+
+    public void UpdateTerminalSize(int cols, int rows)
+    {
+        _lastCols = Math.Max(20, cols);
+        _lastRows = Math.Max(5, rows);
+        SelectedShellTab?.Resize(_lastCols, _lastRows);
+    }
+
     private void OnDataReceived(TerminalDataPacket packet)
     {
         string sId = string.IsNullOrEmpty(packet.SessionId) ? "default" : packet.SessionId;
-        var tab = ShellTabs.FirstOrDefault(t => t.SessionId == sId);
-        if (tab != null)
-        {
-            tab.OnOutputData(packet.Data);
-        }
-        else if (ShellTabs.Count > 0)
-        {
-            ShellTabs[0].OnOutputData(packet.Data);
-        }
+        var tab = ShellTabs.FirstOrDefault(t => t.SessionId == sId) ?? ShellTabs.FirstOrDefault();
+        tab?.OnOutputData(packet.Data);
     }
 
     private void OnLegacyOutputReceived(string text)
@@ -55,32 +72,67 @@ public partial class RemoteTerminalSessionViewModel : SessionTabViewModel
     }
 
     [RelayCommand]
-    public void AddNewShellTab()
+    public void SelectShellTab(TerminalSubTabViewModel? tab)
     {
+        if (tab == null) return;
+        SelectedShellTab = tab;
+    }
+
+    [RelayCommand]
+    public void AddNewShellTab(string? shellType = "powershell")
+    {
+        string shell = string.IsNullOrWhiteSpace(shellType) ? "powershell" : shellType.ToLowerInvariant();
         _tabCounter++;
         string newId = $"term-{_tabCounter}";
-        string title = $"PowerShell #{_tabCounter}";
+        string label = shell switch
+        {
+            "cmd" => $"CMD #{_tabCounter}",
+            "wsl" => $"WSL #{_tabCounter}",
+            _ => $"PowerShell #{_tabCounter}"
+        };
 
-        var tab = new TerminalSubTabViewModel(newId, title, "powershell", Client);
+        var tab = new TerminalSubTabViewModel(newId, label, shell, Client);
         tab.RequestClose += OnSubTabClose;
         ShellTabs.Add(tab);
         SelectedShellTab = tab;
 
-        _ = Client.SendTerminalInitAsync(newId, "powershell", 120, 30);
+        _ = Client.SendTerminalInitAsync(newId, shell, _lastCols, _lastRows);
+        FocusRequested?.Invoke();
+    }
+
+    [RelayCommand]
+    public void SendCtrlC()
+    {
+        SelectedShellTab?.SendCtrlC();
+        FocusRequested?.Invoke();
+    }
+
+    [RelayCommand]
+    public void ClearActiveShell()
+    {
+        SelectedShellTab?.Clear();
+        FocusRequested?.Invoke();
     }
 
     private void OnSubTabClose(TerminalSubTabViewModel tab)
     {
-        ShellTabs.Remove(tab);
-        if (SelectedShellTab == tab)
+        Dispatcher.UIThread.Post(() =>
         {
-            SelectedShellTab = ShellTabs.LastOrDefault();
-        }
+            ShellTabs.Remove(tab);
+            if (SelectedShellTab == tab)
+            {
+                SelectedShellTab = ShellTabs.LastOrDefault();
+            }
 
-        if (ShellTabs.Count == 0)
-        {
-            Close();
-        }
+            if (ShellTabs.Count == 0)
+            {
+                Close();
+            }
+            else
+            {
+                FocusRequested?.Invoke();
+            }
+        });
     }
 
     public override void Dispose()

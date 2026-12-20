@@ -14,11 +14,12 @@ public class AgentConnectionClient : IDisposable
     private TcpClient? _tcpClient;
     private NetworkStream? _stream;
     private CancellationTokenSource? _cts;
+    private readonly SemaphoreSlim _writeLock = new(1, 1);
     private bool _isDisposed;
 
     public RemoteDevice TargetDevice { get; }
     public SessionType SessionType { get; }
-    public bool IsConnected => _tcpClient != null && _tcpClient.Connected;
+    public bool IsConnected => !_isDisposed && _tcpClient != null && _tcpClient.Connected;
 
     public event Action<ScreenFramePacket>? FrameReceived;
     public event Action<string>? TerminalOutputReceived;
@@ -35,26 +36,29 @@ public class AgentConnectionClient : IDisposable
     public async Task<bool> ConnectAsync(string password, CancellationToken cancellationToken = default)
     {
         _cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        _tcpClient = new TcpClient();
+        _tcpClient = new TcpClient { NoDelay = true };
 
         try
         {
-            await _tcpClient.ConnectAsync(TargetDevice.IpAddress, TargetDevice.Port, _cts.Token).ConfigureAwait(false);
+            using var connectTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+            connectTimeoutCts.CancelAfter(TimeSpan.FromSeconds(5));
+
+            await _tcpClient.ConnectAsync(TargetDevice.IpAddress, TargetDevice.Port, connectTimeoutCts.Token).ConfigureAwait(false);
             _stream = _tcpClient.GetStream();
 
             // Send Auth Request
             var authReq = new AuthRequestPacket
             {
                 DeviceId = TargetDevice.Id,
-                TokenHash = CryptoService.HashToken(password),
+                TokenHash = CryptoService.HashToken(password ?? string.Empty),
                 RequestedSession = SessionType,
                 ClientName = Environment.MachineName
             };
 
-            await PacketCodec.WritePacketAsync(_stream, PacketType.AuthRequest, authReq, _cts.Token).ConfigureAwait(false);
+            await WritePacketLockedAsync(PacketType.AuthRequest, authReq, connectTimeoutCts.Token).ConfigureAwait(false);
 
             // Await Auth Response
-            var (type, packet) = await PacketCodec.ReadPacketAsync(_stream, _cts.Token).ConfigureAwait(false);
+            var (type, packet) = await PacketCodec.ReadPacketAsync(_stream, connectTimeoutCts.Token).ConfigureAwait(false);
             if (type != PacketType.AuthResponse || packet is not AuthResponsePacket authResp || !authResp.Success)
             {
                 string error = (packet as AuthResponsePacket)?.ErrorMessage ?? "Authentication rejected";
@@ -72,6 +76,11 @@ public class AgentConnectionClient : IDisposable
 
             return true;
         }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            Dispose();
+            throw new TimeoutException($"Connection to {TargetDevice.IpAddress}:{TargetDevice.Port} timed out after 5 seconds.");
+        }
         catch
         {
             Dispose();
@@ -79,12 +88,39 @@ public class AgentConnectionClient : IDisposable
         }
     }
 
-    public async Task SendInputAsync(InputEventPacket input)
+    private async Task WritePacketLockedAsync<T>(PacketType type, T packet, CancellationToken ct)
     {
-        if (_stream == null || !IsConnected) return;
+        if (_isDisposed || _stream == null) return;
+
+        await _writeLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await PacketCodec.WritePacketAsync(_stream, PacketType.InputEvent, input, _cts?.Token ?? default).ConfigureAwait(false);
+            if (_isDisposed || _stream == null) return;
+            await PacketCodec.WritePacketAsync(_stream, type, packet, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _writeLock.Release();
+        }
+    }
+
+    public async Task SendInputAsync(InputEventPacket input)
+    {
+        if (!IsConnected) return;
+        try
+        {
+            await WritePacketLockedAsync(PacketType.InputEvent, input, _cts?.Token ?? default).ConfigureAwait(false);
+        }
+        catch { }
+    }
+
+    public async Task SendQualityChangeAsync(int quality, int fps)
+    {
+        if (!IsConnected) return;
+        try
+        {
+            var packet = new QualityChangePacket { Quality = quality, Fps = fps };
+            await WritePacketLockedAsync(PacketType.QualityChangeRequest, packet, _cts?.Token ?? default).ConfigureAwait(false);
         }
         catch { }
     }
@@ -96,44 +132,55 @@ public class AgentConnectionClient : IDisposable
 
     public async Task SendTerminalInputAsync(string sessionId, string text)
     {
-        if (_stream == null || !IsConnected) return;
+        if (!IsConnected) return;
         try
         {
             var packet = new TerminalDataPacket { SessionId = sessionId, Data = text };
-            await PacketCodec.WritePacketAsync(_stream, PacketType.TerminalInput, packet, _cts?.Token ?? default).ConfigureAwait(false);
+            await WritePacketLockedAsync(PacketType.TerminalInput, packet, _cts?.Token ?? default).ConfigureAwait(false);
         }
         catch { }
     }
 
     public async Task SendTerminalInitAsync(string sessionId, string shell, int cols, int rows)
     {
-        if (_stream == null || !IsConnected) return;
+        if (!IsConnected) return;
         try
         {
             var packet = new TerminalInitPacket { SessionId = sessionId, Shell = shell, Columns = cols, Rows = rows };
-            await PacketCodec.WritePacketAsync(_stream, PacketType.TerminalInit, packet, _cts?.Token ?? default).ConfigureAwait(false);
+            await WritePacketLockedAsync(PacketType.TerminalInit, packet, _cts?.Token ?? default).ConfigureAwait(false);
         }
         catch { }
     }
 
     public async Task SendTerminalResizeAsync(string sessionId, int cols, int rows)
     {
-        if (_stream == null || !IsConnected) return;
+        if (!IsConnected) return;
         try
         {
             var packet = new TerminalResizePacket { SessionId = sessionId, Columns = cols, Rows = rows };
-            await PacketCodec.WritePacketAsync(_stream, PacketType.TerminalResize, packet, _cts?.Token ?? default).ConfigureAwait(false);
+            await WritePacketLockedAsync(PacketType.TerminalResize, packet, _cts?.Token ?? default).ConfigureAwait(false);
         }
         catch { }
     }
 
     public async Task SendTerminalExitAsync(string sessionId)
     {
-        if (_stream == null || !IsConnected) return;
+        if (!IsConnected) return;
         try
         {
             var packet = new TerminalDataPacket { SessionId = sessionId };
-            await PacketCodec.WritePacketAsync(_stream, PacketType.TerminalExit, packet, _cts?.Token ?? default).ConfigureAwait(false);
+            await WritePacketLockedAsync(PacketType.TerminalExit, packet, _cts?.Token ?? default).ConfigureAwait(false);
+        }
+        catch { }
+    }
+
+    public async Task SendDisconnectAsync(string reason = "Client closed session")
+    {
+        if (!IsConnected) return;
+        try
+        {
+            using var cts = new CancellationTokenSource(500);
+            await WritePacketLockedAsync(PacketType.Disconnect, new DisconnectPacket { Reason = reason }, cts.Token).ConfigureAwait(false);
         }
         catch { }
     }
@@ -189,7 +236,7 @@ public class AgentConnectionClient : IDisposable
                     Timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     IsEcho = false
                 };
-                await PacketCodec.WritePacketAsync(_stream, PacketType.HeartbeatPing, ping, ct).ConfigureAwait(false);
+                await WritePacketLockedAsync(PacketType.HeartbeatPing, ping, ct).ConfigureAwait(false);
             }
         }
         catch { }
@@ -199,9 +246,9 @@ public class AgentConnectionClient : IDisposable
     {
         if (_isDisposed) return;
         _isDisposed = true;
-        _cts?.Cancel();
-        _stream?.Dispose();
-        _tcpClient?.Dispose();
-        _cts?.Dispose();
+        try { _cts?.Cancel(); } catch { }
+        try { _stream?.Dispose(); } catch { }
+        try { _tcpClient?.Dispose(); } catch { }
+        try { _cts?.Dispose(); } catch { }
     }
 }

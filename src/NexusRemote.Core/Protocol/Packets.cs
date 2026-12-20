@@ -83,6 +83,12 @@ public class ScreenResolutionPacket
     public int Height { get; set; }
 }
 
+public class QualityChangePacket
+{
+    public int Quality { get; set; } = 75;
+    public int Fps { get; set; } = 25;
+}
+
 public enum InputEventType : byte
 {
     MouseMove = 1,

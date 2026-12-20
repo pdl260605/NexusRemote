@@ -165,6 +165,7 @@ public class ConPtyShell : IDisposable
 
         if (_processInfo.hProcess != IntPtr.Zero)
         {
+            try { ConPtyInterop.TerminateProcess(_processInfo.hProcess, 0); } catch { }
             ConPtyInterop.CloseHandle(_processInfo.hProcess);
             _processInfo.hProcess = IntPtr.Zero;
         }

@@ -24,17 +24,34 @@ public partial class RemoteDesktopSessionViewModel : SessionTabViewModel
     private int _screenHeight = 1080;
 
     [ObservableProperty]
-    private string _resolutionText = "1920x1080";
+    private string _resolutionText = "1920×1080";
 
+    [ObservableProperty]
+    private bool _isInputControlEnabled = true;
+
+    [ObservableProperty]
+    private string _qualityLabel = "Balanced";
+
+    private int _qualityPresetIndex = 1; // 0=Low, 1=Balanced, 2=High, 3=Ultra
     private int _frameCount;
     private DateTime _lastFpsTime = DateTime.UtcNow;
+    private DateTime _lastMouseMoveUtc = DateTime.MinValue;
+
+    public string InputToggleText => IsInputControlEnabled ? "🖱️ Control: ON" : "👁️ View Only";
+    public string InputToggleColor => IsInputControlEnabled ? "#10B981" : "#F59E0B";
+
+    partial void OnIsInputControlEnabledChanged(bool value)
+    {
+        OnPropertyChanged(nameof(InputToggleText));
+        OnPropertyChanged(nameof(InputToggleColor));
+    }
 
     public RemoteDesktopSessionViewModel(RemoteDevice device, AgentConnectionClient client)
         : base(device, SessionType.Desktop, client)
     {
         ScreenWidth = device.ScreenWidth > 0 ? device.ScreenWidth : 1920;
         ScreenHeight = device.ScreenHeight > 0 ? device.ScreenHeight : 1080;
-        ResolutionText = $"{ScreenWidth}x{ScreenHeight}";
+        ResolutionText = $"{ScreenWidth}×{ScreenHeight}";
         IsConnected = true;
         StatusText = "Connected";
 
@@ -58,9 +75,12 @@ public partial class RemoteDesktopSessionViewModel : SessionTabViewModel
 
                 if (frame.Width > 0 && frame.Height > 0)
                 {
-                    ScreenWidth = frame.Width;
-                    ScreenHeight = frame.Height;
-                    ResolutionText = $"{ScreenWidth}x{ScreenHeight}";
+                    if (ScreenWidth != frame.Width || ScreenHeight != frame.Height)
+                    {
+                        ScreenWidth = frame.Width;
+                        ScreenHeight = frame.Height;
+                        ResolutionText = $"{ScreenWidth}×{ScreenHeight}";
+                    }
                 }
 
                 _frameCount++;
@@ -75,17 +95,51 @@ public partial class RemoteDesktopSessionViewModel : SessionTabViewModel
         }
         catch
         {
-            // Frame decode error
+            // Ignore malformed frame
         }
     }
 
-    public void SendPointerInput(InputEventType type, double controlX, double controlY, double controlWidth, double controlHeight, MouseButton button = MouseButton.None, int wheelDelta = 0)
+    /// <summary>
+    /// Maps viewport pointer coordinates to exact remote screen pixels, accounting for Stretch="Uniform" letterboxing.
+    /// </summary>
+    public void SendPointerInput(
+        InputEventType type,
+        double viewportX,
+        double viewportY,
+        double viewportWidth,
+        double viewportHeight,
+        MouseButton button = MouseButton.None,
+        int wheelDelta = 0)
     {
-        if (controlWidth <= 0 || controlHeight <= 0) return;
+        if (!IsInputControlEnabled || !IsConnected || viewportWidth <= 0 || viewportHeight <= 0)
+            return;
 
-        // Map control (X, Y) to remote screen (X, Y)
-        int targetX = (int)Math.Clamp(controlX / controlWidth * ScreenWidth, 0, ScreenWidth);
-        int targetY = (int)Math.Clamp(controlY / controlHeight * ScreenHeight, 0, ScreenHeight);
+        // Throttle MouseMove to ~60Hz so TCP stream stays responsive and never floods
+        if (type == InputEventType.MouseMove)
+        {
+            var now = DateTime.UtcNow;
+            if ((now - _lastMouseMoveUtc).TotalMilliseconds < 16)
+                return;
+            _lastMouseMoveUtc = now;
+        }
+
+        double imgW = ScreenWidth > 0 ? ScreenWidth : 1920;
+        double imgH = ScreenHeight > 0 ? ScreenHeight : 1080;
+
+        // Compute rendered image rect inside viewport (Stretch="Uniform")
+        double scale = Math.Min(viewportWidth / imgW, viewportHeight / imgH);
+        double renderedW = imgW * scale;
+        double renderedH = imgH * scale;
+        double offsetX = (viewportWidth - renderedW) / 2.0;
+        double offsetY = (viewportHeight - renderedH) / 2.0;
+
+        if (renderedW <= 0 || renderedH <= 0) return;
+
+        double normX = Math.Clamp((viewportX - offsetX) / renderedW, 0.0, 1.0);
+        double normY = Math.Clamp((viewportY - offsetY) / renderedH, 0.0, 1.0);
+
+        int targetX = (int)Math.Round(normX * (imgW - 1));
+        int targetY = (int)Math.Round(normY * (imgH - 1));
 
         var packet = new InputEventPacket
         {
@@ -99,12 +153,15 @@ public partial class RemoteDesktopSessionViewModel : SessionTabViewModel
         _ = Client.SendInputAsync(packet);
     }
 
-    public void SendKeyInput(bool isDown, int keyCode, bool ctrl = false, bool shift = false, bool alt = false)
+    public void SendKeyInput(bool isDown, int vkCode, bool ctrl = false, bool shift = false, bool alt = false)
     {
+        if (!IsInputControlEnabled || !IsConnected || vkCode <= 0)
+            return;
+
         var packet = new InputEventPacket
         {
             Type = isDown ? InputEventType.KeyDown : InputEventType.KeyUp,
-            KeyCode = keyCode,
+            KeyCode = vkCode,
             Ctrl = ctrl,
             Shift = shift,
             Alt = alt
@@ -113,15 +170,37 @@ public partial class RemoteDesktopSessionViewModel : SessionTabViewModel
     }
 
     [RelayCommand]
+    public void ToggleInputControl()
+    {
+        IsInputControlEnabled = !IsInputControlEnabled;
+    }
+
+    [RelayCommand]
+    public void CycleQuality()
+    {
+        _qualityPresetIndex = (_qualityPresetIndex + 1) % 4;
+        var (label, quality, fps) = _qualityPresetIndex switch
+        {
+            0 => ("Low (45%)", 45, 15),
+            1 => ("Balanced", 75, 25),
+            2 => ("High (85%)", 85, 30),
+            _ => ("Ultra (95%)", 95, 30)
+        };
+        QualityLabel = label;
+        _ = Client.SendQualityChangeAsync(quality, fps);
+    }
+
+    [RelayCommand]
     public void SendCtrlAltDel()
     {
-        // VK_CONTROL = 17, VK_MENU (Alt) = 18, VK_DELETE = 46
-        SendKeyInput(true, 17, ctrl: true);
-        SendKeyInput(true, 18, alt: true);
-        SendKeyInput(true, 46);
-        SendKeyInput(false, 46);
-        SendKeyInput(false, 18);
-        SendKeyInput(false, 17);
+        if (!IsInputControlEnabled || !IsConnected) return;
+        // VK_CONTROL = 0x11, VK_MENU (Alt) = 0x12, VK_DELETE = 0x2E
+        SendKeyInput(true, 0x11, ctrl: true);
+        SendKeyInput(true, 0x12, alt: true);
+        SendKeyInput(true, 0x2E);
+        SendKeyInput(false, 0x2E);
+        SendKeyInput(false, 0x12);
+        SendKeyInput(false, 0x11);
     }
 
     public override void Dispose()

@@ -18,6 +18,18 @@ public partial class TerminalSubTabViewModel : ObservableObject
     [ObservableProperty]
     private string _shellType = "powershell";
 
+    [ObservableProperty]
+    private bool _isSelected;
+
+    public string TabBackground => IsSelected ? "#1D4ED8" : "#131C2E";
+    public string TabBorder => IsSelected ? "#3B82F6" : "#1E293B";
+
+    partial void OnIsSelectedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(TabBackground));
+        OnPropertyChanged(nameof(TabBorder));
+    }
+
     public AnsiTerminalBuffer Buffer { get; } = new();
 
     public event Action<TerminalSubTabViewModel>? RequestClose;

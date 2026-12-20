@@ -39,6 +39,7 @@ public class ClientSessionHandler : IDisposable
         IInputSimulator inputSimulator)
     {
         _tcpClient = tcpClient;
+        try { _tcpClient.NoDelay = true; } catch { }
         _config = config;
         _screenCapturer = screenCapturer;
         _inputSimulator = inputSimulator;
@@ -161,6 +162,11 @@ public class ClientSessionHandler : IDisposable
             if (type == PacketType.InputEvent && packet is InputEventPacket input)
             {
                 _inputSimulator.HandleInput(input, _screenCapturer.ScreenWidth, _screenCapturer.ScreenHeight);
+            }
+            else if (type == PacketType.QualityChangeRequest && packet is QualityChangePacket qualityReq)
+            {
+                _currentQuality = Math.Clamp(qualityReq.Quality, 15, 100);
+                _currentFps = Math.Clamp(qualityReq.Fps, 5, 60);
             }
             else if (type == PacketType.HeartbeatPing && packet is HeartbeatPacket ping)
             {

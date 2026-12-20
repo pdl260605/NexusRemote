@@ -114,4 +114,7 @@ public static class ConPtyInterop
 
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern bool ReadFile(IntPtr hFile, byte[] lpBuffer, uint nNumberOfBytesToRead, out uint lpNumberOfBytesRead, IntPtr lpOverlapped);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool TerminateProcess(IntPtr hProcess, uint uExitCode);
 }

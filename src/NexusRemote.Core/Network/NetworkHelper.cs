@@ -7,8 +7,88 @@ using System.Net.Sockets;
 
 namespace NexusRemote.Core.Network;
 
+public record MeshVpnInterfaceInfo(string Provider, string AdapterName, string IpAddress);
+
 public static class NetworkHelper
 {
+    /// <summary>
+    /// Returns true if the IPv4 address falls within Tailscale's CGNAT range (100.64.0.0/10: 100.64.0.0 - 100.127.255.255).
+    /// </summary>
+    public static bool IsTailscaleIp(IPAddress ip)
+    {
+        if (ip.AddressFamily != AddressFamily.InterNetwork) return false;
+        byte[] b = ip.GetAddressBytes();
+        return b[0] == 100 && b[1] >= 64 && b[1] <= 127;
+    }
+
+    /// <summary>
+    /// Returns true if the IP string is within Tailscale's 100.64.0.0/10 range.
+    /// </summary>
+    public static bool IsTailscaleIp(string? ipString)
+    {
+        return !string.IsNullOrWhiteSpace(ipString) &&
+               IPAddress.TryParse(ipString.Trim(), out var ip) &&
+               IsTailscaleIp(ip);
+    }
+
+    /// <summary>
+    /// Detects all active Mesh VPN IPv4 addresses (Tailscale and ZeroTier) on this machine.
+    /// </summary>
+    public static List<MeshVpnInterfaceInfo> GetMeshVpnInterfaces()
+    {
+        var results = new List<MeshVpnInterfaceInfo>();
+
+        try
+        {
+            var interfaces = NetworkInterface.GetAllNetworkInterfaces();
+            foreach (var ni in interfaces)
+            {
+                if (ni.OperationalStatus != OperationalStatus.Up)
+                    continue;
+                if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback)
+                    continue;
+
+                string combined = (ni.Name + " " + ni.Description).ToLowerInvariant();
+                bool isTailscaleAdapter = combined.Contains("tailscale");
+                bool isZeroTierAdapter = combined.Contains("zerotier");
+
+                var ipProps = ni.GetIPProperties();
+                foreach (var unicast in ipProps.UnicastAddresses)
+                {
+                    if (unicast.Address.AddressFamily != AddressFamily.InterNetwork)
+                        continue;
+
+                    byte[] b = unicast.Address.GetAddressBytes();
+                    if (b[0] == 169 && b[1] == 254) continue; // skip APIPA
+
+                    if (isTailscaleAdapter || IsTailscaleIp(unicast.Address))
+                    {
+                        results.Add(new MeshVpnInterfaceInfo("Tailscale", ni.Name, unicast.Address.ToString()));
+                    }
+                    else if (isZeroTierAdapter)
+                    {
+                        results.Add(new MeshVpnInterfaceInfo("ZeroTier", ni.Name, unicast.Address.ToString()));
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Ignore adapter enumeration errors
+        }
+
+        return results;
+    }
+
+    /// <summary>
+    /// Gets the primary active Mesh VPN IP address (prioritizing Tailscale, then ZeroTier).
+    /// </summary>
+    public static MeshVpnInterfaceInfo? GetPrimaryMeshVpnInterface()
+    {
+        var all = GetMeshVpnInterfaces();
+        return all.FirstOrDefault(x => x.Provider == "Tailscale") ?? all.FirstOrDefault();
+    }
+
     /// <summary>
     /// Gets all active subnet broadcast addresses across all operational network interfaces.
     /// This includes physical adapters (Wi-Fi, Ethernet) and 255.255.255.255.
@@ -36,7 +116,6 @@ public static class NetworkHelper
                     var ip = unicast.Address;
                     var mask = unicast.IPv4Mask;
 
-                    // If IPv4Mask is not available, calculate from PrefixLength
                     if (mask == null || mask.Equals(IPAddress.Any) || mask.Equals(IPAddress.None))
                     {
                         mask = GetMaskFromPrefixLength(unicast.PrefixLength);
@@ -85,7 +164,7 @@ public static class NetworkHelper
 
     /// <summary>
     /// Gets all active non-loopback IPv4 addresses on this machine,
-    /// prioritizing physical adapters (Wi-Fi, Ethernet) over virtual adapters (VMware, VirtualBox, WSL).
+    /// prioritizing physical adapters (Wi-Fi, Ethernet) over virtual adapters (VMware, VirtualBox, WSL, VPN).
     /// </summary>
     public static List<IPAddress> GetAllLocalIpAddresses()
     {
@@ -110,12 +189,11 @@ public static class NetworkHelper
                     if (unicast.Address.AddressFamily != AddressFamily.InterNetwork)
                         continue;
 
-                    // Skip APIPA 169.254.x.x (auto-assigned link-local with no DHCP)
                     byte[] b = unicast.Address.GetAddressBytes();
                     if (b[0] == 169 && b[1] == 254)
                         continue;
 
-                    if (isVirtual)
+                    if (isVirtual || IsTailscaleIp(unicast.Address))
                     {
                         virtualIps.Add(unicast.Address);
                     }
@@ -164,6 +242,10 @@ public static class NetworkHelper
                name.Contains("docker") ||
                name.Contains("tap") ||
                name.Contains("vpn") ||
+               name.Contains("tailscale") ||
+               name.Contains("zerotier") ||
+               name.Contains("wintun") ||
+               name.Contains("wireguard") ||
                name.Contains("npcap");
     }
 }

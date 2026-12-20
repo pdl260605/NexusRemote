@@ -24,10 +24,15 @@ dotnet publish $projectPath `
     -p:PublishSingleFile=true `
     -p:IncludeNativeLibrariesForSelfExtract=true `
     -p:EnableCompressionInSingleFile=true `
+    -p:DebugType=None `
+    -p:DebugSymbols=false `
     -o $publishDir
 
 if ($LASTEXITCODE -eq 0) {
+    Get-ChildItem $publishDir -Filter "*.pdb" | Remove-Item -Force -ErrorAction SilentlyContinue
     Copy-Item (Join-Path $root "allow-firewall.bat") (Join-Path $publishDir "allow-firewall.bat") -Force
+    Copy-Item (Join-Path $root "install-nexusremote.ps1") (Join-Path $publishDir "install-nexusremote.ps1") -Force
+    Copy-Item (Join-Path $root "setup-nexusremote.bat") (Join-Path $publishDir "setup-nexusremote.bat") -Force
     Write-Host ""
     Write-Host "=================================================================" -ForegroundColor Green
     Write-Host "  BUILD SUCCESSFUL!" -ForegroundColor Green

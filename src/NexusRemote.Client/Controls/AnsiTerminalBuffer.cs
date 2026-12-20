@@ -7,7 +7,8 @@ namespace NexusRemote.Client.Controls;
 public class TerminalSegment
 {
     public string Text { get; set; } = string.Empty;
-    public string Color { get; set; } = "#E5E7EB"; // Default text color
+    public string Color { get; set; } = "#E5E7EB";
+    public string? BgColor { get; set; }
     public bool IsBold { get; set; }
 }
 
@@ -15,12 +16,14 @@ public struct TerminalCell
 {
     public char Char;
     public string FgColor;
+    public string? BgColor;
     public bool IsBold;
 
-    public TerminalCell(char c, string fgColor, bool isBold)
+    public TerminalCell(char c, string fgColor, bool isBold, string? bgColor = null)
     {
         Char = c;
         FgColor = fgColor;
+        BgColor = bgColor;
         IsBold = isBold;
     }
 }
@@ -28,17 +31,21 @@ public struct TerminalCell
 public class AnsiTerminalBuffer
 {
     private const int MaxHistory = 5000;
+    private readonly object _lock = new();
     private readonly List<List<TerminalCell>> _rows = new();
 
     private string _currentFgColor = "#E5E7EB";
+    private string? _currentBgColor = null;
     private bool _currentBold = false;
+    private bool _currentReverse = false;
     private int _cursorCol = 0;
     private int _cursorRow = 0;
     private bool _cursorVisible = true;
+    private string _pendingEscape = string.Empty;
 
-    public int CursorCol => _cursorCol;
-    public int CursorRow => _cursorRow;
-    public bool IsCursorVisible => _cursorVisible;
+    public int CursorCol { get { lock (_lock) return _cursorCol; } }
+    public int CursorRow { get { lock (_lock) return _cursorRow; } }
+    public bool IsCursorVisible { get { lock (_lock) return _cursorVisible; } }
 
     public event Action? BufferUpdated;
 
@@ -49,229 +56,300 @@ public class AnsiTerminalBuffer
 
     public void Clear()
     {
-        _rows.Clear();
-        _rows.Add(new List<TerminalCell>());
-        _cursorRow = 0;
-        _cursorCol = 0;
-        _currentFgColor = "#E5E7EB";
-        _currentBold = false;
-        _cursorVisible = true;
+        lock (_lock)
+        {
+            _rows.Clear();
+            _rows.Add(new List<TerminalCell>());
+            _cursorRow = 0;
+            _cursorCol = 0;
+            _currentFgColor = "#E5E7EB";
+            _currentBgColor = null;
+            _currentBold = false;
+            _currentReverse = false;
+            _cursorVisible = true;
+            _pendingEscape = string.Empty;
+        }
         BufferUpdated?.Invoke();
     }
 
-    public int TotalRows => _rows.Count;
+    public int TotalRows { get { lock (_lock) return _rows.Count; } }
 
     public IReadOnlyList<List<TerminalSegment>> GetLines()
     {
-        var result = new List<List<TerminalSegment>>(_rows.Count);
-        for (int r = 0; r < _rows.Count; r++)
+        lock (_lock)
         {
-            var cells = _rows[r];
-            var segments = new List<TerminalSegment>();
-
-            if (cells.Count > 0)
+            var result = new List<List<TerminalSegment>>(_rows.Count);
+            for (int r = 0; r < _rows.Count; r++)
             {
-                var curColor = cells[0].FgColor;
-                var curBold = cells[0].IsBold;
-                var sb = new StringBuilder();
-                sb.Append(cells[0].Char);
+                var cells = _rows[r];
+                var segments = new List<TerminalSegment>();
 
-                for (int c = 1; c < cells.Count; c++)
+                if (cells.Count > 0)
                 {
-                    if (cells[c].FgColor == curColor && cells[c].IsBold == curBold)
+                    var curColor = cells[0].FgColor;
+                    var curBg = cells[0].BgColor;
+                    var curBold = cells[0].IsBold;
+                    var sb = new StringBuilder();
+                    sb.Append(cells[0].Char);
+
+                    for (int c = 1; c < cells.Count; c++)
                     {
-                        sb.Append(cells[c].Char);
+                        if (cells[c].FgColor == curColor && cells[c].BgColor == curBg && cells[c].IsBold == curBold)
+                        {
+                            sb.Append(cells[c].Char);
+                        }
+                        else
+                        {
+                            segments.Add(new TerminalSegment
+                            {
+                                Text = sb.ToString(),
+                                Color = curColor,
+                                BgColor = curBg,
+                                IsBold = curBold
+                            });
+                            sb.Clear();
+                            sb.Append(cells[c].Char);
+                            curColor = cells[c].FgColor;
+                            curBg = cells[c].BgColor;
+                            curBold = cells[c].IsBold;
+                        }
                     }
-                    else
+
+                    if (sb.Length > 0)
                     {
                         segments.Add(new TerminalSegment
                         {
                             Text = sb.ToString(),
                             Color = curColor,
+                            BgColor = curBg,
                             IsBold = curBold
                         });
-                        sb.Clear();
-                        sb.Append(cells[c].Char);
-                        curColor = cells[c].FgColor;
-                        curBold = cells[c].IsBold;
                     }
                 }
 
-                if (sb.Length > 0)
-                {
-                    segments.Add(new TerminalSegment
-                    {
-                        Text = sb.ToString(),
-                        Color = curColor,
-                        IsBold = curBold
-                    });
-                }
+                result.Add(segments);
             }
 
-            result.Add(segments);
+            return result;
         }
-
-        return result;
     }
 
     public string GetLineText(int row, bool trimEnd = false)
     {
-        if (row < 0 || row >= _rows.Count) return string.Empty;
-        var cells = _rows[row];
-        var sb = new StringBuilder(cells.Count);
-        foreach (var c in cells) sb.Append(c.Char);
-        return trimEnd ? sb.ToString().TrimEnd() : sb.ToString();
+        lock (_lock)
+        {
+            if (row < 0 || row >= _rows.Count) return string.Empty;
+            var cells = _rows[row];
+            var sb = new StringBuilder(cells.Count);
+            foreach (var c in cells) sb.Append(c.Char);
+            return trimEnd ? sb.ToString().TrimEnd() : sb.ToString();
+        }
     }
 
     public string GetAllText()
     {
-        var sb = new StringBuilder();
-        for (int r = 0; r < _rows.Count; r++)
+        lock (_lock)
         {
-            sb.AppendLine(GetLineText(r, trimEnd: true));
+            var sb = new StringBuilder();
+            for (int r = 0; r < _rows.Count; r++)
+            {
+                var cells = _rows[r];
+                var lineSb = new StringBuilder(cells.Count);
+                foreach (var c in cells) lineSb.Append(c.Char);
+                sb.AppendLine(lineSb.ToString().TrimEnd());
+            }
+            return sb.ToString();
         }
-        return sb.ToString();
     }
-
 
     public string GetSelectedText(int startRow, int startCol, int endRow, int endCol)
     {
-        if (_rows.Count == 0) return string.Empty;
-
-        // Normalize ordering: start should be before end
-        if (startRow > endRow || (startRow == endRow && startCol > endCol))
+        lock (_lock)
         {
-            (startRow, endRow) = (endRow, startRow);
-            (startCol, endCol) = (endCol, startCol);
-        }
+            if (_rows.Count == 0) return string.Empty;
 
-        startRow = Math.Clamp(startRow, 0, _rows.Count - 1);
-        endRow = Math.Clamp(endRow, 0, _rows.Count - 1);
-
-        var sb = new StringBuilder();
-        for (int r = startRow; r <= endRow; r++)
-        {
-            var line = _rows[r];
-            if (line.Count == 0)
+            if (startRow > endRow || (startRow == endRow && startCol > endCol))
             {
-                if (r < endRow) sb.AppendLine();
-                continue;
+                (startRow, endRow) = (endRow, startRow);
+                (startCol, endCol) = (endCol, startCol);
             }
 
-            int sc = (r == startRow) ? Math.Clamp(startCol, 0, line.Count) : 0;
-            int ec = (r == endRow) ? Math.Clamp(endCol, 0, line.Count) : line.Count;
+            startRow = Math.Clamp(startRow, 0, _rows.Count - 1);
+            endRow = Math.Clamp(endRow, 0, _rows.Count - 1);
 
-            if (sc < ec)
+            var sb = new StringBuilder();
+            for (int r = startRow; r <= endRow; r++)
             {
-                for (int c = sc; c < ec; c++)
+                var line = _rows[r];
+                if (line.Count == 0)
                 {
-                    sb.Append(line[c].Char);
+                    if (r < endRow) sb.AppendLine();
+                    continue;
+                }
+
+                int sc = (r == startRow) ? Math.Clamp(startCol, 0, line.Count) : 0;
+                int ec = (r == endRow) ? Math.Clamp(endCol, 0, line.Count) : line.Count;
+
+                if (sc < ec)
+                {
+                    for (int c = sc; c < ec; c++)
+                    {
+                        sb.Append(line[c].Char);
+                    }
+                }
+
+                if (r < endRow)
+                {
+                    sb.AppendLine();
                 }
             }
 
-            if (r < endRow)
-            {
-                sb.AppendLine();
-            }
+            return sb.ToString();
         }
-
-        return sb.ToString();
     }
 
     public void AppendText(string ansiText)
     {
         if (string.IsNullOrEmpty(ansiText)) return;
 
-        int i = 0;
-        int len = ansiText.Length;
-
-        while (i < len)
+        lock (_lock)
         {
-            char c = ansiText[i];
-
-            // 1. CSI Sequence: ESC [
-            if (c == '\x1b' && i + 1 < len && ansiText[i + 1] == '[')
+            if (!string.IsNullOrEmpty(_pendingEscape))
             {
-                int endIdx = i + 2;
-                while (endIdx < len && !char.IsLetter(ansiText[endIdx]) && ansiText[endIdx] != '~' && ansiText[endIdx] != '@')
+                ansiText = _pendingEscape + ansiText;
+                _pendingEscape = string.Empty;
+            }
+
+            int i = 0;
+            int len = ansiText.Length;
+
+            while (i < len)
+            {
+                char c = ansiText[i];
+
+                // Escape sequence starts
+                if (c == '\x1b')
                 {
-                    endIdx++;
+                    if (i + 1 >= len)
+                    {
+                        _pendingEscape = ansiText.Substring(i);
+                        break;
+                    }
+
+                    char next = ansiText[i + 1];
+
+                    // 1. CSI Sequence: ESC [
+                    if (next == '[')
+                    {
+                        int endIdx = i + 2;
+                        while (endIdx < len && ansiText[endIdx] is (< '@' or > '~'))
+                        {
+                            endIdx++;
+                        }
+
+                        if (endIdx < len)
+                        {
+                            char command = ansiText[endIdx];
+                            string paramStr = ansiText.Substring(i + 2, endIdx - (i + 2));
+                            HandleCsiSequence(command, paramStr);
+                            i = endIdx + 1;
+                            continue;
+                        }
+                        else
+                        {
+                            // Incomplete CSI across TCP packets: buffer for next chunk (cap at 64 chars)
+                            if (len - i <= 64) _pendingEscape = ansiText.Substring(i);
+                            break;
+                        }
+                    }
+                    // 2. OSC Sequence: ESC ] ... BEL or ESC \
+                    else if (next == ']')
+                    {
+                        int scan = i + 2;
+                        bool terminated = false;
+                        while (scan < len)
+                        {
+                            if (ansiText[scan] == '\x07')
+                            {
+                                scan++;
+                                terminated = true;
+                                break;
+                            }
+                            if (ansiText[scan] == '\x1b' && scan + 1 < len && ansiText[scan + 1] == '\\')
+                            {
+                                scan += 2;
+                                terminated = true;
+                                break;
+                            }
+                            scan++;
+                        }
+
+                        if (terminated)
+                        {
+                            i = scan;
+                            continue;
+                        }
+                        else
+                        {
+                            if (len - i <= 256) _pendingEscape = ansiText.Substring(i);
+                            break;
+                        }
+                    }
+                    // 3. Charset / 2-byte ESC sequences
+                    else if (next == '(' || next == ')')
+                    {
+                        if (i + 2 >= len)
+                        {
+                            _pendingEscape = ansiText.Substring(i);
+                            break;
+                        }
+                        i += 3;
+                        continue;
+                    }
+                    else
+                    {
+                        i += 2;
+                        continue;
+                    }
                 }
 
-                if (endIdx < len)
+                // 4. Control Characters
+                if (c == '\r')
                 {
-                    char command = ansiText[endIdx];
-                    string paramStr = ansiText.Substring(i + 2, endIdx - (i + 2));
-                    HandleCsiSequence(command, paramStr);
-                    i = endIdx + 1;
+                    _cursorCol = 0;
+                    i++;
                     continue;
                 }
-                else
+                if (c == '\n')
                 {
-                    break;
+                    MoveToNextLine();
+                    i++;
+                    continue;
                 }
-            }
-            // 2. OSC Sequence: ESC ]
-            else if (c == '\x1b' && i + 1 < len && ansiText[i + 1] == ']')
-            {
-                i += 2;
-                while (i < len && ansiText[i] != '\x07' && ansiText[i] != '\x1b') i++;
-                if (i < len && ansiText[i] == '\x1b' && i + 1 < len && ansiText[i + 1] == '\\') i += 2;
-                else if (i < len && ansiText[i] == '\x07') i++;
-                continue;
-            }
-            // 3. Other ESC sequences
-            else if (c == '\x1b')
-            {
-                i++;
-                if (i < len && (ansiText[i] == '(' || ansiText[i] == ')'))
+                if (c == '\b')
                 {
-                    i += 2; // Character set designations like ESC ( B
+                    if (_cursorCol > 0) _cursorCol--;
+                    i++;
+                    continue;
                 }
-                continue;
-            }
+                if (c == '\t')
+                {
+                    int nextTab = (_cursorCol / 8 + 1) * 8;
+                    int spaces = nextTab - _cursorCol;
+                    for (int s = 0; s < spaces; s++) WriteChar(' ');
+                    i++;
+                    continue;
+                }
+                if (c == '\a' || c < 32)
+                {
+                    i++;
+                    continue;
+                }
 
-            // 4. Control Characters
-            if (c == '\r')
-            {
-                _cursorCol = 0;
+                // 5. Normal character
+                WriteChar(c);
                 i++;
-                continue;
             }
-            if (c == '\n')
-            {
-                MoveToNextLine();
-                i++;
-                continue;
-            }
-            if (c == '\b')
-            {
-                if (_cursorCol > 0) _cursorCol--;
-                i++;
-                continue;
-            }
-            if (c == '\t')
-            {
-                int nextTab = (_cursorCol / 8 + 1) * 8;
-                int spaces = nextTab - _cursorCol;
-                for (int s = 0; s < spaces; s++) WriteChar(' ');
-                i++;
-                continue;
-            }
-            if (c == '\a') // Bell
-            {
-                i++;
-                continue;
-            }
-            if (c < 32)
-            {
-                i++;
-                continue;
-            }
-
-            // 5. Normal character
-            WriteChar(c);
-            i++;
         }
 
         BufferUpdated?.Invoke();
@@ -282,7 +360,9 @@ public class AnsiTerminalBuffer
         EnsureRowExists(_cursorRow);
         var row = _rows[_cursorRow];
 
-        var cell = new TerminalCell(c, _currentFgColor, _currentBold);
+        string fg = _currentReverse ? (_currentBgColor ?? "#0C0C0C") : _currentFgColor;
+        string? bg = _currentReverse ? _currentFgColor : _currentBgColor;
+        var cell = new TerminalCell(c, fg, _currentBold, bg);
 
         if (_cursorCol < row.Count)
         {
@@ -323,7 +403,6 @@ public class AnsiTerminalBuffer
 
     private void HandleCsiSequence(char command, string paramStr)
     {
-        // Handle private sequences like ?25h, ?25l (cursor visibility)
         if (paramStr.StartsWith('?'))
         {
             string codeStr = paramStr.Substring(1);
@@ -338,86 +417,98 @@ public class AnsiTerminalBuffer
 
         switch (command)
         {
-            case 'm': // SGR Formatting & Colors
+            case 'm':
                 HandleSgrSequence(parts);
                 break;
 
-            case 'K': // Erase in line
+            case 'K':
                 EnsureRowExists(_cursorRow);
                 var row = _rows[_cursorRow];
                 int mode = parts.Length > 0 && int.TryParse(parts[0], out int m) ? m : 0;
 
-                if (mode == 0) // Clear from cursor to end of line
+                if (mode == 0)
                 {
                     if (_cursorCol < row.Count)
                     {
                         row.RemoveRange(_cursorCol, row.Count - _cursorCol);
                     }
                 }
-                else if (mode == 1) // Clear from start of line to cursor
+                else if (mode == 1)
                 {
                     for (int c = 0; c <= Math.Min(_cursorCol, row.Count - 1); c++)
                     {
                         row[c] = new TerminalCell(' ', "#E5E7EB", false);
                     }
                 }
-                else if (mode == 2) // Clear entire line
+                else if (mode == 2)
                 {
                     row.Clear();
                 }
                 break;
 
-            case 'J': // Erase in display
+            case 'J':
                 int jMode = parts.Length > 0 && int.TryParse(parts[0], out int jm) ? jm : 0;
                 if (jMode == 2 || jMode == 3)
                 {
-                    Clear();
+                    _rows.Clear();
+                    _rows.Add(new List<TerminalCell>());
+                    _cursorRow = 0;
+                    _cursorCol = 0;
+                }
+                else if (jMode == 0)
+                {
+                    EnsureRowExists(_cursorRow);
+                    var curRow = _rows[_cursorRow];
+                    if (_cursorCol < curRow.Count)
+                        curRow.RemoveRange(_cursorCol, curRow.Count - _cursorCol);
+                    for (int r = _cursorRow + 1; r < _rows.Count; r++)
+                        _rows[r].Clear();
                 }
                 break;
 
-            case 'H': // Cursor position (1-based row;col)
+            case 'H':
             case 'f':
-                int r = parts.Length > 0 && int.TryParse(parts[0], out int pr) ? Math.Max(0, pr - 1) : 0;
-                int col = parts.Length > 1 && int.TryParse(parts[1], out int pc) ? Math.Max(0, pc - 1) : 0;
-                _cursorRow = r;
-                _cursorCol = col;
+                int rowPos = parts.Length > 0 && int.TryParse(parts[0], out int pr) ? Math.Max(0, pr - 1) : 0;
+                int colPos = parts.Length > 1 && int.TryParse(parts[1], out int pc) ? Math.Max(0, pc - 1) : 0;
+                _cursorRow = rowPos;
+                _cursorCol = colPos;
                 EnsureRowExists(_cursorRow);
                 break;
 
-            case 'A': // Cursor Up
-                int up = parts.Length > 0 && int.TryParse(parts[0], out int u) ? u : 1;
+            case 'A':
+                int up = parts.Length > 0 && int.TryParse(parts[0], out int u) ? Math.Max(1, u) : 1;
                 _cursorRow = Math.Max(0, _cursorRow - up);
                 break;
 
-            case 'B': // Cursor Down
-                int down = parts.Length > 0 && int.TryParse(parts[0], out int d) ? d : 1;
+            case 'B':
+                int down = parts.Length > 0 && int.TryParse(parts[0], out int d) ? Math.Max(1, d) : 1;
                 _cursorRow += down;
                 EnsureRowExists(_cursorRow);
                 break;
 
-            case 'C': // Cursor Forward
-                int fwd = parts.Length > 0 && int.TryParse(parts[0], out int f) ? f : 1;
+            case 'C':
+                int fwd = parts.Length > 0 && int.TryParse(parts[0], out int f) ? Math.Max(1, f) : 1;
                 _cursorCol += fwd;
                 break;
 
-            case 'D': // Cursor Backward
-                int back = parts.Length > 0 && int.TryParse(parts[0], out int b) ? b : 1;
+            case 'D':
+                int back = parts.Length > 0 && int.TryParse(parts[0], out int b) ? Math.Max(1, b) : 1;
                 _cursorCol = Math.Max(0, _cursorCol - back);
                 break;
 
-            case 'G': // Cursor Horizontal Absolute (1-based column)
+            case 'G':
                 int absCol = parts.Length > 0 && int.TryParse(parts[0], out int ac) ? Math.Max(0, ac - 1) : 0;
                 _cursorCol = absCol;
                 break;
 
-            case 'd': // Cursor Vertical Absolute (1-based row)
+            case 'd':
                 int absRow = parts.Length > 0 && int.TryParse(parts[0], out int ar) ? Math.Max(0, ar - 1) : 0;
                 _cursorRow = absRow;
                 EnsureRowExists(_cursorRow);
                 break;
 
-            case 'X': // Erase Characters (replace with space without moving cursor)
-                int xCount = parts.Length > 0 && int.TryParse(parts[0], out int xc) ? xc : 1;
+            case 'X':
+                int xCount = parts.Length > 0 && int.TryParse(parts[0], out int xc) ? Math.Max(1, xc) : 1;
                 EnsureRowExists(_cursorRow);
                 var xRow = _rows[_cursorRow];
                 for (int c = _cursorCol; c < Math.Min(_cursorCol + xCount, xRow.Count); c++)
@@ -430,10 +521,9 @@ public class AnsiTerminalBuffer
 
     private void HandleSgrSequence(string[] parts)
     {
-        if (parts.Length == 0 || parts[0] == "0" || parts[0] == "")
+        if (parts.Length == 0)
         {
-            _currentFgColor = "#E5E7EB";
-            _currentBold = false;
+            ResetSgr();
             return;
         }
 
@@ -443,86 +533,93 @@ public class AnsiTerminalBuffer
 
             if (code == 0)
             {
-                _currentFgColor = "#E5E7EB";
-                _currentBold = false;
+                ResetSgr();
             }
-            else if (code == 1)
+            else if (code == 1) _currentBold = true;
+            else if (code == 7) _currentReverse = true;
+            else if (code == 22) _currentBold = false;
+            else if (code == 27) _currentReverse = false;
+            else if (code == 39) _currentFgColor = "#E5E7EB";
+            else if (code == 49) _currentBgColor = null;
+            else if ((code == 38 || code == 48) && i + 1 < parts.Length)
             {
-                _currentBold = true;
-            }
-            else if (code == 22)
-            {
-                _currentBold = false;
-            }
-            else if (code == 39)
-            {
-                _currentFgColor = "#E5E7EB"; // Default FG
-            }
-            else if (code == 38 && i + 1 < parts.Length)
-            {
-                // Extended foreground colors
+                bool isFg = code == 38;
                 if (int.TryParse(parts[i + 1], out int mode))
                 {
-                    // 24-bit TrueColor: 38;2;r;g;b
                     if (mode == 2 && i + 4 < parts.Length)
                     {
                         if (int.TryParse(parts[i + 2], out int r) &&
                             int.TryParse(parts[i + 3], out int g) &&
                             int.TryParse(parts[i + 4], out int b))
                         {
-                            _currentFgColor = $"#{Math.Clamp(r, 0, 255):X2}{Math.Clamp(g, 0, 255):X2}{Math.Clamp(b, 0, 255):X2}";
+                            string hex = $"#{Math.Clamp(r, 0, 255):X2}{Math.Clamp(g, 0, 255):X2}{Math.Clamp(b, 0, 255):X2}";
+                            if (isFg) _currentFgColor = hex; else _currentBgColor = hex;
                         }
                         i += 4;
                     }
-                    // 256-color palette: 38;5;n
                     else if (mode == 5 && i + 2 < parts.Length)
                     {
                         if (int.TryParse(parts[i + 2], out int n))
                         {
-                            _currentFgColor = Map256Color(n);
+                            string hex = Map256Color(n);
+                            if (isFg) _currentFgColor = hex; else _currentBgColor = hex;
                         }
                         i += 2;
                     }
                 }
             }
+            else if (code >= 40 && code <= 47)
+            {
+                _currentBgColor = MapStandardColor(code - 10);
+            }
+            else if (code >= 100 && code <= 107)
+            {
+                _currentBgColor = MapStandardColor(code - 10);
+            }
             else
             {
-                ApplyStandardSgrCode(code);
+                string? fg = MapStandardColor(code);
+                if (fg != null) _currentFgColor = fg;
             }
         }
     }
 
-    private void ApplyStandardSgrCode(int code)
+    private void ResetSgr()
     {
-        switch (code)
-        {
-            // Standard FG Colors (30-37)
-            case 30: _currentFgColor = "#1F2937"; break; // Black
-            case 31: _currentFgColor = "#EF4444"; break; // Red
-            case 32: _currentFgColor = "#10B981"; break; // Green
-            case 33: _currentFgColor = "#F59E0B"; break; // Yellow
-            case 34: _currentFgColor = "#3B82F6"; break; // Blue
-            case 35: _currentFgColor = "#A855F7"; break; // Magenta
-            case 36: _currentFgColor = "#06B6D4"; break; // Cyan
-            case 37: _currentFgColor = "#F3F4F6"; break; // White
+        _currentFgColor = "#E5E7EB";
+        _currentBgColor = null;
+        _currentBold = false;
+        _currentReverse = false;
+    }
 
-            // Bright FG Colors (90-97)
-            case 90: _currentFgColor = "#6B7280"; break; // Bright Black (Gray)
-            case 91: _currentFgColor = "#F87171"; break; // Bright Red
-            case 92: _currentFgColor = "#34D399"; break; // Bright Green
-            case 93: _currentFgColor = "#FBBF24"; break; // Bright Yellow
-            case 94: _currentFgColor = "#60A5FA"; break; // Bright Blue
-            case 95: _currentFgColor = "#C084FC"; break; // Bright Magenta
-            case 96: _currentFgColor = "#22D3EE"; break; // Bright Cyan
-            case 97: _currentFgColor = "#FFFFFF"; break; // Bright White
-        }
+    private static string? MapStandardColor(int code)
+    {
+        return code switch
+        {
+            30 => "#1F2937",
+            31 => "#EF4444",
+            32 => "#10B981",
+            33 => "#F59E0B",
+            34 => "#3B82F6",
+            35 => "#A855F7",
+            36 => "#06B6D4",
+            37 => "#F3F4F6",
+            90 => "#6B7280",
+            91 => "#F87171",
+            92 => "#34D399",
+            93 => "#FBBF24",
+            94 => "#60A5FA",
+            95 => "#C084FC",
+            96 => "#22D3EE",
+            97 => "#FFFFFF",
+            _ => null
+        };
     }
 
     private static string Map256Color(int n)
     {
         if (n < 0 || n > 255) return "#E5E7EB";
 
-        // Standard 16 colors
         if (n < 8)
         {
             return n switch
@@ -552,7 +649,6 @@ public class AnsiTerminalBuffer
             };
         }
 
-        // 6x6x6 color cube: 16 + 36*r + 6*g + b
         if (n < 232)
         {
             int c = n - 16;
@@ -565,7 +661,6 @@ public class AnsiTerminalBuffer
             return $"#{rv:X2}{gv:X2}{bv:X2}";
         }
 
-        // Grayscale ramp: 232..255 (24 steps)
         int gray = (n - 232) * 10 + 8;
         return $"#{gray:X2}{gray:X2}{gray:X2}";
     }

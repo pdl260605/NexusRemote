@@ -4,30 +4,31 @@
              xmlns:controls="using:NexusRemote.Client.Controls"
              x:Class="NexusRemote.Client.Views.RemoteTerminalView"
              x:DataType="vm:RemoteTerminalSessionViewModel"
-             Background="#080C14"
-             Focusable="True">
+             Background="#0A0E17">
 
-    <Grid RowDefinitions="Auto,*">
+    <Grid RowDefinitions="Auto,Auto,*">
         <!-- TOP TOOLBAR & SHELL SUBTABS (VS Code Integrated Terminal Style) -->
-        <Border Grid.Row="0" Background="#0E1526" Padding="14,8" BorderBrush="#1E293B" BorderThickness="0,0,0,1">
+        <Border Grid.Row="0" Background="#0E1526" Padding="12,8" BorderBrush="#1E293B" BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="Auto,*,Auto">
                 <!-- Device Title & ConPTY Badge -->
-                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                     <TextBlock Text="💻" VerticalAlignment="Center" FontSize="14" />
                     <TextBlock Text="{Binding Title}" FontWeight="Bold" Foreground="#38BDF8" FontSize="13" VerticalAlignment="Center" />
-                    <Border Background="#131C2E" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="8,3">
+                    <Border Background="#131C2E" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="8,3"
+                            IsVisible="{Binding IsConnected}">
                         <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
                             <Ellipse Width="6" Height="6" Fill="#34D399" VerticalAlignment="Center" />
-                            <TextBlock Text="ConPTY Active" Foreground="#34D399" FontSize="10" FontWeight="Bold" VerticalAlignment="Center" />
+                            <TextBlock Text="ConPTY" Foreground="#34D399" FontSize="10" FontWeight="Bold" VerticalAlignment="Center" />
                         </StackPanel>
                     </Border>
-                    <Border Background="#131C2E" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="8,3">
-                        <TextBlock Text="{Binding LatencyMs, StringFormat='{}{0}ms'}" Foreground="#10B981" FontSize="11" FontWeight="Bold" VerticalAlignment="Center" />
+                    <Border Background="#131C2E" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="8,3"
+                            IsVisible="{Binding IsConnected}">
+                        <TextBlock Text="{Binding PingText}" Foreground="{Binding PingColor}" FontSize="11" FontWeight="Bold" VerticalAlignment="Center" />
                     </Border>
                 </StackPanel>
 
                 <!-- Shell Subtabs Strip -->
-                <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Margin="16,0">
+                <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Margin="14,0">
                     <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                         <ItemsControl ItemsSource="{Binding ShellTabs}">
                             <ItemsControl.ItemsPanel>
@@ -37,54 +38,90 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate DataType="vm:TerminalSubTabViewModel">
-                                    <Border Background="#131C2E" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6" Padding="8,4">
-                                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                            <RadioButton Content="{Binding Title}"
-                                                         IsChecked="{Binding $parent[UserControl].((vm:RemoteTerminalSessionViewModel)DataContext).SelectedShellTab, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={Binding}, Mode=OneWay}"
-                                                         Command="{Binding $parent[UserControl].((vm:RemoteTerminalSessionViewModel)DataContext).set_SelectedShellTab}"
-                                                         CommandParameter="{Binding}"
-                                                         Foreground="White" FontSize="11" FontWeight="SemiBold" />
+                                    <Border Background="{Binding TabBackground}" BorderBrush="{Binding TabBorder}"
+                                            BorderThickness="1" CornerRadius="6" Padding="4,2">
+                                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                            <Button Content="{Binding Title}"
+                                                    Focusable="False"
+                                                    Command="{Binding $parent[UserControl].((vm:RemoteTerminalSessionViewModel)DataContext).SelectShellTabCommand}"
+                                                    CommandParameter="{Binding}"
+                                                    Background="Transparent" BorderThickness="0"
+                                                    Foreground="White" FontSize="11" FontWeight="SemiBold"
+                                                    Padding="6,3" Cursor="Hand" />
                                             <Button Content="✕"
+                                                    Focusable="False"
                                                     Command="{Binding CloseCommand}"
-                                                    Background="Transparent" Foreground="#94A3B8"
-                                                    FontSize="10" Padding="4,0" CornerRadius="4" />
+                                                    Background="Transparent" BorderThickness="0"
+                                                    Foreground="#CBD5E1"
+                                                    FontSize="10" Padding="4,2" CornerRadius="4" Cursor="Hand" />
                                         </StackPanel>
                                     </Border>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
 
-                        <!-- Add New Terminal Button -->
-                        <Button Content="+ New Shell"
+                        <!-- Add New Shell Buttons -->
+                        <Button Content="+ PowerShell"
+                                Focusable="False"
                                 Command="{Binding AddNewShellTabCommand}"
+                                CommandParameter="powershell"
                                 Background="#1E293B" BorderBrush="#334155" BorderThickness="1"
-                                Foreground="#38BDF8" FontSize="11" FontWeight="Bold" Padding="10,5" CornerRadius="6"
-                                Cursor="Hand"
-                                ToolTip.Tip="Open an additional interactive terminal tab on this remote machine" />
+                                Foreground="#38BDF8" FontSize="11" FontWeight="Bold" Padding="8,4" CornerRadius="6"
+                                Cursor="Hand" ToolTip.Tip="Open a new PowerShell tab" />
+
+                        <Button Content="+ CMD"
+                                Focusable="False"
+                                Command="{Binding AddNewShellTabCommand}"
+                                CommandParameter="cmd"
+                                Background="#1E293B" BorderBrush="#334155" BorderThickness="1"
+                                Foreground="#94A3B8" FontSize="11" FontWeight="SemiBold" Padding="8,4" CornerRadius="6"
+                                Cursor="Hand" ToolTip.Tip="Open a new Command Prompt tab" />
+
+                        <Button Content="+ WSL"
+                                Focusable="False"
+                                Command="{Binding AddNewShellTabCommand}"
+                                CommandParameter="wsl"
+                                Background="#1E293B" BorderBrush="#334155" BorderThickness="1"
+                                Foreground="#34D399" FontSize="11" FontWeight="SemiBold" Padding="8,4" CornerRadius="6"
+                                Cursor="Hand" ToolTip.Tip="Open a new WSL Linux shell tab" />
                     </StackPanel>
                 </ScrollViewer>
 
-                <!-- Action Buttons -->
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <!-- Action Buttons (Focusable=False so keyboard focus stays in Terminal!) -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                     <Button Content="Ctrl+C"
-                            Command="{Binding SelectedShellTab.SendCtrlCCommand}"
+                            Focusable="False"
+                            Command="{Binding SendCtrlCCommand}"
                             Background="#1E293B" BorderBrush="#334155" BorderThickness="1"
                             Foreground="#F87171" FontSize="11" FontWeight="Bold" Padding="10,5" CornerRadius="6" Cursor="Hand" />
 
                     <Button Content="Clear"
-                            Command="{Binding SelectedShellTab.ClearCommand}"
+                            Focusable="False"
+                            Command="{Binding ClearActiveShellCommand}"
                             Background="#1E293B" BorderBrush="#334155" BorderThickness="1"
                             Foreground="#E2E8F0" FontSize="11" FontWeight="SemiBold" Padding="10,5" CornerRadius="6" Cursor="Hand" />
 
-                    <Button Content="✕ Disconnect"
+                    <Button Content="✕ Close"
+                            Focusable="False"
                             Command="{Binding CloseCommand}"
-                            Background="#DC2626" Foreground="White" FontSize="11" FontWeight="Bold" Padding="12,5" CornerRadius="6" Cursor="Hand" />
+                            Background="#DC2626" Foreground="White" FontSize="11" FontWeight="Bold" Padding="10,5" CornerRadius="6" Cursor="Hand" />
                 </StackPanel>
             </Grid>
         </Border>
 
+        <!-- DISCONNECTED BANNER -->
+        <Border Grid.Row="1" Background="#451A1A" BorderBrush="#DC2626" BorderThickness="0,0,0,1"
+                Padding="14,8" IsVisible="{Binding IsDisconnected}">
+            <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Text="{Binding StatusText}" Foreground="#FCA5A5" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Content="🔄 Reconnect" Focusable="False"
+                        Command="{Binding ReconnectCommand}"
+                        Background="#2563EB" Foreground="White" FontSize="11" FontWeight="Bold" Padding="12,4" CornerRadius="6" Cursor="Hand" />
+            </Grid>
+        </Border>
+
         <!-- VS CODE-STYLE INTERACTIVE TERMINAL EMULATOR SURFACE -->
-        <Border Grid.Row="1" Background="#080C14" ClipToBounds="True">
+        <Border Grid.Row="2" Background="#0A0E17" ClipToBounds="True">
             <controls:TerminalEmulatorControl x:Name="EmulatorControl"
                                               Buffer="{Binding SelectedShellTab.Buffer}"
                                               HorizontalAlignment="Stretch"

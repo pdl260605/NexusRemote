@@ -1,5 +1,4 @@
 using System;
-using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using NexusRemote.Client.Services;
@@ -21,6 +20,9 @@ public abstract partial class SessionTabViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private bool _isConnected;
 
+    [ObservableProperty]
+    private bool _isDisconnected;
+
     public RemoteDevice Device { get; }
     public SessionType SessionType { get; }
     public AgentConnectionClient Client { get; }
@@ -34,13 +36,16 @@ public abstract partial class SessionTabViewModel : ViewModelBase, IDisposable
 
     public string PingColor => LatencyMs switch
     {
-        < 0 => "#6B7280",
+        < 0 => "#64748B",
         < 40 => "#10B981",
         < 100 => "#F59E0B",
         _ => "#EF4444"
     };
 
+    public string PingText => LatencyMs >= 0 ? $"{LatencyMs}ms" : "—";
+
     public event Action<SessionTabViewModel>? RequestClose;
+    public event Action<SessionTabViewModel>? RequestReconnect;
 
     protected SessionTabViewModel(RemoteDevice device, SessionType sessionType, AgentConnectionClient client)
     {
@@ -48,7 +53,7 @@ public abstract partial class SessionTabViewModel : ViewModelBase, IDisposable
         SessionType = sessionType;
         Client = client;
 
-        string devLabel = string.IsNullOrEmpty(device.Name) ? device.Id : device.Name;
+        string devLabel = string.IsNullOrEmpty(device.Name) ? device.IpAddress : device.Name;
         Title = $"{sessionType}: {devLabel}";
 
         Client.LatencyUpdated += latency =>
@@ -57,6 +62,7 @@ public abstract partial class SessionTabViewModel : ViewModelBase, IDisposable
             {
                 LatencyMs = latency;
                 OnPropertyChanged(nameof(PingColor));
+                OnPropertyChanged(nameof(PingText));
             });
         };
 
@@ -65,14 +71,22 @@ public abstract partial class SessionTabViewModel : ViewModelBase, IDisposable
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
                 IsConnected = false;
+                IsDisconnected = true;
                 StatusText = $"Disconnected: {reason}";
             });
         };
     }
 
     [RelayCommand]
+    public void Reconnect()
+    {
+        RequestReconnect?.Invoke(this);
+    }
+
+    [RelayCommand]
     public void Close()
     {
+        _ = Client.SendDisconnectAsync();
         Dispose();
         RequestClose?.Invoke(this);
     }

@@ -109,9 +109,10 @@ public static class PacketCodec
             PacketType.AuthResponse => JsonSerializer.Deserialize<AuthResponsePacket>(json, JsonOptions),
             PacketType.HeartbeatPing or PacketType.HeartbeatPong => JsonSerializer.Deserialize<HeartbeatPacket>(json, JsonOptions),
             PacketType.ScreenResolution => JsonSerializer.Deserialize<ScreenResolutionPacket>(json, JsonOptions),
+            PacketType.QualityChangeRequest => JsonSerializer.Deserialize<QualityChangePacket>(json, JsonOptions),
             PacketType.InputEvent => JsonSerializer.Deserialize<InputEventPacket>(json, JsonOptions),
             PacketType.TerminalInit => JsonSerializer.Deserialize<TerminalInitPacket>(json, JsonOptions),
-            PacketType.TerminalInput or PacketType.TerminalOutput => JsonSerializer.Deserialize<TerminalDataPacket>(json, JsonOptions),
+            PacketType.TerminalInput or PacketType.TerminalOutput or PacketType.TerminalExit => JsonSerializer.Deserialize<TerminalDataPacket>(json, JsonOptions),
             PacketType.TerminalResize => JsonSerializer.Deserialize<TerminalResizePacket>(json, JsonOptions),
             PacketType.Disconnect => JsonSerializer.Deserialize<DisconnectPacket>(json, JsonOptions),
             _ => json

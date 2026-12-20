@@ -7,6 +7,8 @@ namespace NexusRemote.Client.Views;
 
 public partial class RemoteTerminalView : UserControl
 {
+    private RemoteTerminalSessionViewModel? _boundVm;
+
     public RemoteTerminalView()
     {
         InitializeComponent();
@@ -14,10 +16,38 @@ public partial class RemoteTerminalView : UserControl
         EmulatorControl.InputReceived += OnInputReceived;
         EmulatorControl.TerminalResized += OnTerminalResized;
 
-        AttachedToVisualTree += (s, e) =>
+        DataContextChanged += (_, _) =>
         {
-            Dispatcher.UIThread.Post(() => EmulatorControl.Focus(), DispatcherPriority.Loaded);
+            if (_boundVm != null)
+            {
+                _boundVm.FocusRequested -= OnFocusRequested;
+            }
+            _boundVm = DataContext as RemoteTerminalSessionViewModel;
+            if (_boundVm != null)
+            {
+                _boundVm.FocusRequested += OnFocusRequested;
+                var (cols, rows) = EmulatorControl.GetGridDimensions();
+                _boundVm.UpdateTerminalSize(cols, rows);
+            }
         };
+
+        AttachedToVisualTree += (_, _) =>
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                EmulatorControl.Focus();
+                if (_boundVm != null)
+                {
+                    var (cols, rows) = EmulatorControl.GetGridDimensions();
+                    _boundVm.UpdateTerminalSize(cols, rows);
+                }
+            }, DispatcherPriority.Loaded);
+        };
+    }
+
+    private void OnFocusRequested()
+    {
+        Dispatcher.UIThread.Post(() => EmulatorControl.Focus());
     }
 
     private void OnInputReceived(string input)
@@ -32,7 +62,7 @@ public partial class RemoteTerminalView : UserControl
     {
         if (DataContext is RemoteTerminalSessionViewModel vm)
         {
-            vm.SelectedShellTab?.Resize(cols, rows);
+            vm.UpdateTerminalSize(cols, rows);
         }
     }
 }

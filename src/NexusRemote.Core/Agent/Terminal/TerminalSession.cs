@@ -29,9 +29,12 @@ public class TerminalSession : IDisposable
         string shellCmd;
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
-            shellCmd = preferredShell.Equals("cmd", StringComparison.OrdinalIgnoreCase)
-                ? "cmd.exe /Q"
-                : "powershell.exe -NoLogo";
+            if (preferredShell.Equals("cmd", StringComparison.OrdinalIgnoreCase))
+                shellCmd = "cmd.exe /Q";
+            else if (preferredShell.Equals("wsl", StringComparison.OrdinalIgnoreCase) || preferredShell.Equals("bash", StringComparison.OrdinalIgnoreCase))
+                shellCmd = "wsl.exe";
+            else
+                shellCmd = "powershell.exe -NoLogo";
 
             // 1. Try Windows ConPTY first for full interactive pseudo console
             try
