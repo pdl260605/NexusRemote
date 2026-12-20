@@ -168,8 +168,3 @@ Dự án đi kèm bộ kiểm thử tự động **xUnit** gồm **72/72 test ca
 * **Mạng LAN, Mesh VPN & Address Book (`NetworkHelperTests`, `LanDiscoveryTests`, `MeshVpnTests`, `DeviceStoreTests`, `DeviceRegistryTests`)**: Tính mặt nạ CIDR & Directed Subnet Broadcast, tự phát hiện Agent UDP `52101`, kiểm chứng dải IP Tailscale RFC 6598 (`100.64.0.0/10`), phân tích JSON `tailscale status`, kiểm tra ZeroTier Network ID và cập nhật `INotifyPropertyChanged` của `RemoteDevice`.
 
 ---
-
-## 📄 7. Tài Liệu Báo Cáo Đề Án
-
-Báo cáo đề án tốt nghiệp đại học đầy đủ (định dạng Microsoft Word `.docx`) được xuất bản tại:
-* `BaoCao_DeAn_NexusRemote.docx`
