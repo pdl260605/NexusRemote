@@ -94,6 +94,57 @@ public class LocalAgentManager : IDisposable
         StateChanged?.Invoke();
     }
 
+    public static async Task<(bool IsAllowed, bool HasBlockingRule, string Summary)> CheckWindowsFirewallAsync()
+    {
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            return (true, false, "Firewall OK");
+
+        try
+        {
+            const string checkScript = @"
+$rules = Get-NetFirewallRule -Direction Inbound -Enabled True -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match 'nexusremote' }
+$hasBlock = $false
+$hasPortAllow = $false
+foreach ($r in $rules) {
+    if ($r.Action -eq 'Block') { $hasBlock = $true }
+    if ($r.Action -eq 'Allow' -and ($r.DisplayName -match '52100' -or $r.DisplayName -match 'NexusRemote App')) { $hasPortAllow = $true }
+}
+Write-Output ""BLOCK=$hasBlock;ALLOW=$hasPortAllow""
+";
+            string encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(checkScript));
+            var psi = new ProcessStartInfo
+            {
+                FileName = "powershell.exe",
+                Arguments = $"-NoProfile -NonInteractive -EncodedCommand {encoded}",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+
+            using var p = Process.Start(psi);
+            if (p == null) return (true, false, "Unknown");
+
+            using var cts = new CancellationTokenSource(4000);
+            string output = await p.StandardOutput.ReadToEndAsync(cts.Token).ConfigureAwait(false);
+            await p.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+
+            bool hasBlock = output.Contains("BLOCK=True", StringComparison.OrdinalIgnoreCase);
+            bool hasAllow = output.Contains("ALLOW=True", StringComparison.OrdinalIgnoreCase);
+
+            if (hasBlock)
+                return (false, true, "Windows Firewall has BLOCK rules for NexusRemote! Remote PCs (LAN & Tailscale) cannot connect until you click '🛡️ Firewall'.");
+            if (!hasAllow)
+                return (false, false, "TCP port 52100 is not yet allowed in Windows Firewall. Click '🛡️ Firewall' so remote PCs can connect.");
+
+            return (true, false, "Windows Firewall allows TCP 52100 & UDP 52101 across all profiles (LAN & Mesh VPN).");
+        }
+        catch
+        {
+            return (true, false, "Firewall status unavailable");
+        }
+    }
+
     public static bool ConfigureWindowsFirewall()
     {
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return false;
@@ -101,32 +152,32 @@ public class LocalAgentManager : IDisposable
         try
         {
             string exePath = Process.GetCurrentProcess().MainModule?.FileName ?? string.Empty;
+            string escapedExe = exePath.Replace("'", "''");
 
-            // Remove any existing blocking rules for NexusRemote and add explicit inbound allow rules for TCP 52100 & UDP 52101
-            string script =
-                "Remove-NetFirewallRule -DisplayName 'nexusremote.exe' -ErrorAction SilentlyContinue; " +
-                "Remove-NetFirewallRule -DisplayName 'nexusremote.agent.exe' -ErrorAction SilentlyContinue; " +
-                "Remove-NetFirewallRule -DisplayName 'NexusRemote Agent (TCP 52100)' -ErrorAction SilentlyContinue; " +
-                "Remove-NetFirewallRule -DisplayName 'NexusRemote Agent (UDP 52101)' -ErrorAction SilentlyContinue; " +
-                "New-NetFirewallRule -DisplayName 'NexusRemote Agent (TCP 52100)' -Direction Inbound -LocalPort 52100 -Protocol TCP -Action Allow -Profile Any; " +
-                "New-NetFirewallRule -DisplayName 'NexusRemote Agent (UDP 52101)' -Direction Inbound -LocalPort 52101 -Protocol UDP -Action Allow -Profile Any;";
-
+            // Remove EVERY blocking or stale rule matching *nexusremote* (case-insensitive) and add clean Allow rules on Profile Any
+            string script = $@"
+Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object {{ $_.DisplayName -match 'nexusremote' }} | Remove-NetFirewallRule -ErrorAction SilentlyContinue
+New-NetFirewallRule -DisplayName 'NexusRemote Agent (TCP 52100)' -Direction Inbound -LocalPort 52100 -Protocol TCP -Action Allow -Profile Any -EdgeTraversalPolicy Allow | Out-Null
+New-NetFirewallRule -DisplayName 'NexusRemote Agent (UDP 52101)' -Direction Inbound -LocalPort 52101 -Protocol UDP -Action Allow -Profile Any | Out-Null
+";
             if (!string.IsNullOrEmpty(exePath) && File.Exists(exePath))
             {
-                script += $" New-NetFirewallRule -DisplayName 'NexusRemote Application' -Direction Inbound -Program '{exePath}' -Action Allow -Profile Any;";
+                script += $"New-NetFirewallRule -DisplayName 'NexusRemote App' -Direction Inbound -Program '{escapedExe}' -Action Allow -Profile Any -EdgeTraversalPolicy Allow | Out-Null\n";
             }
+
+            string encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script));
 
             var startInfo = new ProcessStartInfo
             {
                 FileName = "powershell.exe",
-                Arguments = $"-NoProfile -ExecutionPolicy Bypass -Command \"{script}\"",
+                Arguments = $"-NoProfile -ExecutionPolicy Bypass -EncodedCommand {encoded}",
                 Verb = "runas",
                 UseShellExecute = true,
                 CreateNoWindow = true
             };
 
             using var p = Process.Start(startInfo);
-            p?.WaitForExit(8000);
+            p?.WaitForExit(10000);
             return p?.ExitCode == 0;
         }
         catch

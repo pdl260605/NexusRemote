@@ -421,11 +421,11 @@ public class MeshVpnService
             return (false, "Tailscale is not installed. Click 'Install Tailscale' first.");
         }
 
+        // Only pass --unattended when an authKey is supplied; interactive login uses plain `up`
         string args = string.IsNullOrWhiteSpace(authKey)
-            ? "up --unattended"
+            ? "up"
             : $"up --unattended --authkey={authKey.Trim()}";
 
-        // Start tailscale up; if browser auth is needed, Tailscale prints a login URL and waits.
         try
         {
             var psi = new ProcessStartInfo
@@ -442,80 +442,160 @@ public class MeshVpnService
             if (proc == null) return (false, "Failed to launch tailscale CLI.");
 
             string? loginUrl = null;
-            var outputLines = new List<string>();
+            var urlFoundTcs = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var lines = new List<string>();
 
-            var readTask = Task.Run(async () =>
+            async Task DrainAsync(StreamReader reader)
             {
-                string combined = await proc.StandardError.ReadToEndAsync(ct).ConfigureAwait(false) + "\n" +
-                                  await proc.StandardOutput.ReadToEndAsync(ct).ConfigureAwait(false);
-                outputLines.Add(combined);
-                var match = Regex.Match(combined, @"https://login\.tailscale\.com/\S+");
-                if (match.Success)
+                try
                 {
-                    loginUrl = match.Value;
+                    while (true)
+                    {
+                        string? line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
+                        if (line == null) break;
+                        lock (lines) lines.Add(line);
+                        var match = Regex.Match(line, @"https://login\.tailscale\.com/\S+");
+                        if (match.Success)
+                        {
+                            loginUrl = match.Value;
+                            urlFoundTcs.TrySetResult(loginUrl);
+                        }
+                    }
                 }
-            }, ct);
-
-            // Give it up to 6 seconds to either finish or print login URL
-            using var waitCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            waitCts.CancelAfter(TimeSpan.FromSeconds(6));
-            try
-            {
-                await proc.WaitForExitAsync(waitCts.Token).ConfigureAwait(false);
-                await readTask.ConfigureAwait(false);
+                catch { }
             }
-            catch (OperationCanceledException)
-            {
-                // Still running (usually waiting for browser login) — also try launching Tailscale tray GUI
-                if (!string.IsNullOrEmpty(loginUrl))
-                {
-                    OpenUrlInBrowser(loginUrl);
-                    return (true, "Opened Tailscale sign-in page in browser. Complete sign-in, then click Refresh.");
-                }
 
-                // Launch Tailscale Windows GUI so user can sign in from tray if needed
-                string guiExe = Path.Combine(Path.GetDirectoryName(tsExe) ?? "", "tailscale-ipn.exe");
-                if (File.Exists(guiExe))
-                {
-                    try { Process.Start(new ProcessStartInfo { FileName = guiExe, UseShellExecute = true }); } catch { }
-                }
+            var outTask = DrainAsync(proc.StandardOutput);
+            var errTask = DrainAsync(proc.StandardError);
+            var exitTask = proc.WaitForExitAsync(ct);
 
-                return (true, "Tailscale login initiated. Complete sign-in in the browser or Tailscale tray icon, then click Refresh.");
-            }
+            var winner = await Task.WhenAny(urlFoundTcs.Task, exitTask, Task.Delay(6000, ct)).ConfigureAwait(false);
 
             if (!string.IsNullOrEmpty(loginUrl))
             {
                 OpenUrlInBrowser(loginUrl);
-                return (true, "Opened Tailscale login link in browser. Complete sign-in, then click Refresh.");
+                return (true, "Opened Tailscale sign-in page in your browser. Complete sign-in, then click Refresh.");
             }
 
-            if (proc.ExitCode == 0)
+            if (winner == exitTask)
             {
-                return (true, "Tailscale connected! Your Mesh VPN IP is ready.");
-            }
-
-            string err = string.Join(" ", outputLines).Trim();
-            if (err.Contains("Access is denied", StringComparison.OrdinalIgnoreCase) ||
-                err.Contains("admin", StringComparison.OrdinalIgnoreCase))
-            {
-                // Retry elevated if daemon requires admin
-                var elevated = new ProcessStartInfo
+                await Task.WhenAll(outTask, errTask).ConfigureAwait(false);
+                if (proc.ExitCode == 0)
                 {
-                    FileName = tsExe,
-                    Arguments = args,
-                    Verb = "runas",
-                    UseShellExecute = true
-                };
-                Process.Start(elevated);
-                return (true, "Launched Tailscale connection with Administrator privileges. Click Refresh once signed in.");
+                    return (true, "Tailscale connected! Your Mesh VPN IP is ready.");
+                }
+
+                string err;
+                lock (lines) err = string.Join(" ", lines).Trim();
+
+                if (err.Contains("Access is denied", StringComparison.OrdinalIgnoreCase) ||
+                    err.Contains("admin", StringComparison.OrdinalIgnoreCase) ||
+                    err.Contains("operator", StringComparison.OrdinalIgnoreCase))
+                {
+                    var elevated = new ProcessStartInfo
+                    {
+                        FileName = tsExe,
+                        Arguments = args,
+                        Verb = "runas",
+                        UseShellExecute = true
+                    };
+                    Process.Start(elevated);
+                    return (true, "Launched Tailscale connection with Administrator privileges. Click Refresh once signed in.");
+                }
+
+                return (false, string.IsNullOrEmpty(err) ? "Tailscale connect failed." : err);
             }
 
-            return (false, string.IsNullOrEmpty(err) ? "Tailscale connect failed." : err);
+            // Still waiting: open Tailscale tray GUI as well
+            string guiExe = Path.Combine(Path.GetDirectoryName(tsExe) ?? "", "tailscale-ipn.exe");
+            if (File.Exists(guiExe))
+            {
+                try { Process.Start(new ProcessStartInfo { FileName = guiExe, UseShellExecute = true }); } catch { }
+            }
+            return (true, "Tailscale sign-in started. Finish logging in via browser or Tailscale tray icon, then click Refresh.");
         }
         catch (Exception ex)
         {
             return (false, $"Error connecting Tailscale: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// Diagnoses end-to-end connectivity to a remote Mesh VPN peer (Tailscale ping + TCP port check).
+    /// </summary>
+    public async Task<(bool Reachable, string Diagnosis)> DiagnosePeerConnectionAsync(string targetHost, int port = 52100, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(targetHost))
+            return (false, "Enter a target Tailscale/ZeroTier IP (e.g. 100.x.y.z) first.");
+
+        string host = targetHost.Trim();
+        bool tsPingOk = false;
+        string tsPingDetail = string.Empty;
+
+        // 1. Run `tailscale ping` if Tailscale is installed
+        string? tsExe = FindTailscaleExecutable();
+        if (!string.IsNullOrEmpty(tsExe))
+        {
+            var (code, stdout, stderr) = await RunProcessCaptureAsync(tsExe, $"ping --c 1 --timeout 4s {host}", 5500, ct).ConfigureAwait(false);
+            string combined = (stdout + "\n" + stderr).Trim();
+            if (code == 0 && combined.Contains("pong", StringComparison.OrdinalIgnoreCase))
+            {
+                tsPingOk = true;
+                tsPingDetail = combined.Split('\n').FirstOrDefault(l => l.Contains("pong", StringComparison.OrdinalIgnoreCase))?.Trim() ?? "pong received";
+            }
+            else if (!string.IsNullOrWhiteSpace(combined))
+            {
+                tsPingDetail = combined.Split('\n').FirstOrDefault()?.Trim() ?? combined;
+            }
+        }
+
+        // 2. Test TCP port 52100 reachability
+        var sw = Stopwatch.StartNew();
+        bool tcpOk = false;
+        string tcpErr = string.Empty;
+        try
+        {
+            using var tcp = new System.Net.Sockets.TcpClient();
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(5));
+            await tcp.ConnectAsync(host, port, timeoutCts.Token).ConfigureAwait(false);
+            sw.Stop();
+            tcpOk = true;
+        }
+        catch (OperationCanceledException)
+        {
+            tcpErr = "TCP timeout (port blocked by Firewall or peer unreachable)";
+        }
+        catch (Exception ex)
+        {
+            tcpErr = ex.Message;
+        }
+
+        if (tcpOk)
+        {
+            string via = tsPingOk ? $" ({tsPingDetail})" : string.Empty;
+            return (true, $"✅ Connected! {host}:{port} is reachable in {sw.ElapsedMilliseconds}ms{via}. Ready for Remote Desktop & Terminal!");
+        }
+
+        if (tsPingOk)
+        {
+            return (false,
+                $"⚠️ Tailscale tunnel WORKS ({tsPingDetail}), BUT TCP port {port} is BLOCKED!\n" +
+                $"Fix on the REMOTE PC ({host}):\n" +
+                $"1) Click '🛡️ Firewall' in NexusRemote (or run allow-firewall.bat as Administrator).\n" +
+                $"2) Make sure NexusRemote is running (Agent ONLINE).");
+        }
+
+        if (!string.IsNullOrEmpty(tsExe))
+        {
+            return (false,
+                $"❌ Tailscale cannot reach {host} ({tsPingDetail}).\n" +
+                $"Check:\n" +
+                $"1) BOTH PCs must sign into the SAME Tailscale account (or share the device in Tailscale Admin Console).\n" +
+                $"2) Verify the remote PC is Online in Tailscale and its 100.x.y.z IP is correct.");
+        }
+
+        return (false, $"❌ Cannot connect to {host}:{port}: {tcpErr}");
     }
 
     public async Task<(bool Success, string Message)> DisconnectTailscaleAsync(CancellationToken ct = default)

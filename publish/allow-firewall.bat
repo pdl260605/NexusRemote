@@ -12,19 +12,19 @@ if %errorlevel% neq 0 (
     exit /b
 )
 
-echo [*] Removing any conflicting or blocking firewall rules...
-powershell -NoProfile -Command "Remove-NetFirewallRule -DisplayName 'nexusremote.exe' -ErrorAction SilentlyContinue; Remove-NetFirewallRule -DisplayName 'nexusremote.agent.exe' -ErrorAction SilentlyContinue; Remove-NetFirewallRule -DisplayName 'NexusRemote Agent (TCP 52100)' -ErrorAction SilentlyContinue; Remove-NetFirewallRule -DisplayName 'NexusRemote Agent (UDP 52101)' -ErrorAction SilentlyContinue;"
+echo [*] Removing ALL blocking or old NexusRemote firewall rules...
+powershell -NoProfile -Command "Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match 'nexusremote' } | Remove-NetFirewallRule -ErrorAction SilentlyContinue"
 
-echo [*] Adding Inbound TCP rule for Port 52100 (NexusRemote Control / Screen / Terminal)...
-netsh advfirewall firewall add rule name="NexusRemote Agent (TCP 52100)" dir=in action=allow protocol=TCP localport=52100
+echo [*] Adding Inbound TCP rule for Port 52100 (LAN + Tailscale + ZeroTier)...
+netsh advfirewall firewall add rule name="NexusRemote Agent (TCP 52100)" dir=in action=allow protocol=TCP localport=52100 profile=any edge=yes
 
-echo [*] Adding Inbound UDP rule for Port 52101 (NexusRemote LAN Auto-Discovery)...
-netsh advfirewall firewall add rule name="NexusRemote Agent (UDP 52101)" dir=in action=allow protocol=UDP localport=52101
+echo [*] Adding Inbound UDP rule for Port 52101 (LAN Auto-Discovery)...
+netsh advfirewall firewall add rule name="NexusRemote Agent (UDP 52101)" dir=in action=allow protocol=UDP localport=52101 profile=any
 
 :: If NexusRemote.exe is in the same directory, allow it directly
 if exist "%~dp0NexusRemote.exe" (
     echo [*] Adding Application Inbound rule for NexusRemote.exe...
-    netsh advfirewall firewall add rule name="NexusRemote App" dir=in action=allow program="%~dp0NexusRemote.exe" enable=yes
+    netsh advfirewall firewall add rule name="NexusRemote App" dir=in action=allow program="%~dp0NexusRemote.exe" profile=any edge=yes enable=yes
 )
 
 echo.

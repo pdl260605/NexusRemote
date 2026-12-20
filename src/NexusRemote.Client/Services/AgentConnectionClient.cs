@@ -41,7 +41,7 @@ public class AgentConnectionClient : IDisposable
         try
         {
             using var connectTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
-            connectTimeoutCts.CancelAfter(TimeSpan.FromSeconds(5));
+            connectTimeoutCts.CancelAfter(TimeSpan.FromSeconds(12));
 
             await _tcpClient.ConnectAsync(TargetDevice.IpAddress, TargetDevice.Port, connectTimeoutCts.Token).ConfigureAwait(false);
             _stream = _tcpClient.GetStream();
@@ -79,7 +79,7 @@ public class AgentConnectionClient : IDisposable
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             Dispose();
-            throw new TimeoutException($"Connection to {TargetDevice.IpAddress}:{TargetDevice.Port} timed out after 5 seconds.");
+            throw new TimeoutException($"Connection to {TargetDevice.IpAddress}:{TargetDevice.Port} timed out after 12 seconds.");
         }
         catch
         {

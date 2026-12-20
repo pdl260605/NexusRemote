@@ -80,17 +80,27 @@ public class AgentService : BackgroundService
             }
         }
 
-        // 2. Start TCP Listener
+        // 2. Start Dual-Stack TCP Listener (accepts BOTH IPv4 0.0.0.0 and IPv6 [::] including Tailscale IPv4 & IPv6!)
         try
         {
-            _tcpListener = new TcpListener(IPAddress.Any, _config.ListenPort);
+            _tcpListener = TcpListener.Create(_config.ListenPort);
             _tcpListener.Start();
-            _logger?.LogInformation("Listening for client connections on 0.0.0.0:{Port}", _config.ListenPort);
+            _logger?.LogInformation("Listening for client connections on dual-stack [::]:{Port} (IPv4 + IPv6)", _config.ListenPort);
         }
-        catch (Exception ex)
+        catch
         {
-            _logger?.LogCritical("Could not start TCP listener on port {Port}: {Error}", _config.ListenPort, ex.Message);
-            return;
+            // Fallback to IPv4-only if IPv6 is disabled on the host OS
+            try
+            {
+                _tcpListener = new TcpListener(IPAddress.Any, _config.ListenPort);
+                _tcpListener.Start();
+                _logger?.LogInformation("Listening for client connections on 0.0.0.0:{Port}", _config.ListenPort);
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogCritical("Could not start TCP listener on port {Port}: {Error}", _config.ListenPort, ex.Message);
+                return;
+            }
         }
 
         while (!stoppingToken.IsCancellationRequested)

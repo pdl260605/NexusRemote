@@ -75,15 +75,11 @@ try {
 
 # 3. Configure Windows Defender Firewall
 Write-Host "[3/5] Configuring Windows Defender Firewall (TCP 52100 & UDP 52101)..." -ForegroundColor Green
-Remove-NetFirewallRule -DisplayName "nexusremote.exe" -ErrorAction SilentlyContinue
-Remove-NetFirewallRule -DisplayName "nexusremote.agent.exe" -ErrorAction SilentlyContinue
-Remove-NetFirewallRule -DisplayName "NexusRemote Agent (TCP 52100)" -ErrorAction SilentlyContinue
-Remove-NetFirewallRule -DisplayName "NexusRemote Agent (UDP 52101)" -ErrorAction SilentlyContinue
-Remove-NetFirewallRule -DisplayName "NexusRemote App" -ErrorAction SilentlyContinue
+Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match 'nexusremote' } | Remove-NetFirewallRule -ErrorAction SilentlyContinue
 
-New-NetFirewallRule -DisplayName "NexusRemote Agent (TCP 52100)" -Direction Inbound -LocalPort 52100 -Protocol TCP -Action Allow -Profile Any | Out-Null
+New-NetFirewallRule -DisplayName "NexusRemote Agent (TCP 52100)" -Direction Inbound -LocalPort 52100 -Protocol TCP -Action Allow -Profile Any -EdgeTraversalPolicy Allow | Out-Null
 New-NetFirewallRule -DisplayName "NexusRemote Agent (UDP 52101)" -Direction Inbound -LocalPort 52101 -Protocol UDP -Action Allow -Profile Any | Out-Null
-New-NetFirewallRule -DisplayName "NexusRemote App" -Direction Inbound -Program $installedExe -Action Allow -Profile Any | Out-Null
+New-NetFirewallRule -DisplayName "NexusRemote App" -Direction Inbound -Program $installedExe -Action Allow -Profile Any -EdgeTraversalPolicy Allow | Out-Null
 
 # 4. Install Mesh VPN P2P (Tailscale or ZeroTier)
 if ($Vpn -eq "Tailscale") {

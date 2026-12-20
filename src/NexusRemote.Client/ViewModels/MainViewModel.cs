@@ -198,6 +198,18 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     private bool _hasMeshPeers;
 
+    [ObservableProperty]
+    private bool _showNoTailnetPeersHint;
+
+    [ObservableProperty]
+    private bool _isFirewallWarningVisible;
+
+    [ObservableProperty]
+    private string _firewallWarningText = string.Empty;
+
+    [ObservableProperty]
+    private string _meshTestTargetIp = string.Empty;
+
     public string MeshHeaderLabel => IsMeshVpnConnected
         ? $"INTERNET IP ({MeshVpnProvider.ToUpperInvariant()})"
         : "INTERNET / MESH VPN";
@@ -232,9 +244,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // Automatically start the background local agent listener
         _localAgent.Start();
 
-        // Load devices, check Mesh VPN status, and start background status monitor
+        // Load devices, check Mesh VPN + Firewall status, and start background status monitor
         _ = InitializeAsync();
         _ = RefreshMeshVpnStatus();
+        _ = RefreshFirewallHealthAsync();
         StartBackgroundStatusMonitor();
     }
 
@@ -424,6 +437,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                     MeshPeers.Add(p);
                 }
                 HasMeshPeers = MeshPeers.Count > 0;
+                ShowNoTailnetPeersHint = st.IsTailscaleConnected && MeshPeers.Count == 0;
 
                 OnPropertyChanged(nameof(MeshHeaderLabel));
                 OnPropertyChanged(nameof(MeshIpColor));
@@ -649,15 +663,54 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         };
     }
 
+    private async Task RefreshFirewallHealthAsync()
+    {
+        var (isAllowed, _, summary) = await LocalAgentManager.CheckWindowsFirewallAsync();
+        Dispatcher.UIThread.Post(() =>
+        {
+            IsFirewallWarningVisible = !isAllowed;
+            FirewallWarningText = summary;
+        });
+    }
+
     [RelayCommand]
-    public void ConfigureFirewall()
+    public async Task ConfigureFirewall()
     {
         SetStatus("Configuring Windows Defender Firewall rules (TCP 52100 & UDP 52101)...", "#38BDF8");
-        bool success = LocalAgentManager.ConfigureWindowsFirewall();
-        if (success)
-            SetStatus("Windows Firewall rules for TCP 52100 & UDP 52101 configured successfully!", "#10B981");
+        bool success = await Task.Run(() => LocalAgentManager.ConfigureWindowsFirewall());
+        await RefreshFirewallHealthAsync();
+
+        if (success && !IsFirewallWarningVisible)
+            SetStatus("Windows Firewall opened! Incoming LAN & Tailscale connections on TCP 52100 are now allowed.", "#10B981");
+        else if (success)
+            SetStatus("Firewall command executed. Refreshing status...", "#38BDF8");
         else
-            SetStatus("Could not configure Firewall automatically. Please approve UAC or run allow-firewall.bat as Administrator.", "#EF4444");
+            SetStatus("Could not configure Firewall automatically. Approve UAC or run allow-firewall.bat as Administrator.", "#EF4444");
+    }
+
+    [RelayCommand]
+    public async Task TestMeshConnection()
+    {
+        if (IsMeshBusy) return;
+        string target = string.IsNullOrWhiteSpace(MeshTestTargetIp) ? QuickConnectHost : MeshTestTargetIp;
+        if (string.IsNullOrWhiteSpace(target))
+        {
+            MeshStatusNote = "Enter the remote PC's Tailscale IP (e.g. 100.x.y.z) in the test box first.";
+            return;
+        }
+
+        IsMeshBusy = true;
+        MeshStatusNote = $"Testing Tailscale tunnel + TCP port {QuickConnectPort} to {target}...";
+        try
+        {
+            var (ok, diagnosis) = await _meshVpn.DiagnosePeerConnectionAsync(target, QuickConnectPort, _monitorCts.Token);
+            MeshStatusNote = diagnosis;
+            SetStatus(ok ? $"Mesh peer {target}:{QuickConnectPort} is reachable!" : $"Mesh test failed for {target}:{QuickConnectPort}.", ok ? "#10B981" : "#EF4444");
+        }
+        finally
+        {
+            IsMeshBusy = false;
+        }
     }
 
     [RelayCommand]
@@ -889,8 +942,22 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         string host = rawHost.Trim();
         int port = defaultPort > 0 && defaultPort <= 65535 ? defaultPort : 52100;
 
-        // 1. Handle IP:Port format (e.g. 192.168.1.50:52100)
-        if (host.Contains(':'))
+        // 1. Handle [IPv6]:Port or IPv4/Host:Port without breaking bare IPv6 addresses (e.g. Tailscale fd7a:...)
+        if (host.StartsWith('['))
+        {
+            int closeBracket = host.IndexOf(']');
+            if (closeBracket > 1)
+            {
+                string inner = host.Substring(1, closeBracket - 1);
+                string remainder = host.Substring(closeBracket + 1);
+                host = inner;
+                if (remainder.StartsWith(':') && int.TryParse(remainder.Substring(1), out int p6) && p6 > 0 && p6 <= 65535)
+                {
+                    port = p6;
+                }
+            }
+        }
+        else if (!IPAddress.TryParse(host, out _) && host.Count(c => c == ':') == 1)
         {
             var parts = host.Split(':');
             host = parts[0].Trim();
