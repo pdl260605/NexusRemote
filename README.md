@@ -5,15 +5,13 @@
 [![Tests](https://img.shields.io/badge/Tests-72%2F72%20Passed-10B981)](#6-kiểm-thử-tự-động-unit--integration-tests)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64%20(Core%20Cross--Platform)-0078D6)](#)
 
-**NexusRemote** là phần mềm điều khiển máy tính từ xa thế hệ mới viết bằng **C# / .NET 10** & **Avalonia UI**, đóng gói gọn gàng trong **1 tệp thực thi duy nhất (`NexusRemote.exe`)** theo kiến trúc **All-In-One** (tích hợp sẵn cả Client GUI, Agent chạy ngầm, Remote Terminal chuẩn VS Code và trình quản lý Mesh VPN P2P qua Internet).
+**NexusRemote** là phần mềm điều khiển máy tính từ xa viết bằng **C# / .NET 10** & **Avalonia UI**, đóng gói gọn gàng trong **1 tệp thực thi duy nhất (`NexusRemote.exe`)** theo kiến trúc **All-In-One** (tích hợp sẵn cả Client GUI, Agent chạy ngầm, Remote Terminal chuẩn VS Code và trình quản lý Mesh VPN P2P qua Internet).
 
 ---
 
 ## 🌟 1. Tính Năng Nổi Bật
 
 ### 🖥️ Điều Khiển Màn Hình Từ Xa (Remote Desktop)
-* **Thu nhận màn hình thời gian thực**: Windows GDI `BitBlt` + vẽ kèm con trỏ chuột thực tế (`GetCursorInfo` / `DrawIconEx`) + nén JPEG đa luồng bằng **SkiaSharp**, hỗ trợ **PerMonitorV2 DPI Awareness**.
-* **Điều khiển chuột & bàn phím chuẩn xác**: Sử dụng Win32 **`SendInput` API** (ABI chuẩn x64/x86) với tọa độ tuyệt đối `0..65535`, ánh xạ đầy đủ phím bấm (`AvaloniaKeyMapper`), `MapVirtualKey` scan code, `KEYEVENTF_EXTENDEDKEY`, và ánh xạ chính xác vùng hiển thị `Stretch="Uniform"` không lệch tọa độ.
 * **Điều tiết băng thông thích ứng qua Internet (Adaptive Bandwidth Pacing)**: Tự đo thời gian truyền mỗi khung hình qua TCP; khi mạng Internet/DERP chậm tự động điều chỉnh chất lượng JPEG (`40%–95%`) và kết hợp **latest-frame coalescing** (`Interlocked.Exchange`) để hình ảnh luôn mượt và không bao giờ làm nghẽn thao tác chuột/phím.
 * **Tiện ích phiên làm việc**: Bật/tắt quyền điều khiển (`Control ON / View Only`), đổi chất lượng trực tiếp (`Low / Balanced / High / Ultra`), gửi `Ctrl+Alt+Del`, đo FPS & Ping thời gian thực, thanh **Reconnect** khi rớt mạng.
 
